@@ -1,0 +1,45 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.eggs/
+
+# --- Virtual envs ---
+.venv/
+venv/
+env/
+
+# --- Caches / type-check / notebooks ---
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# --- IDE ---
+.idea/
+.vscode/
+.claude/
+
+# --- Training artifacts (live on the server, not in repo — see CLAUDE.md) ---
+checkpoints/
+logs/
+exported/
+videos/
+runs/
+wandb/
+
+# --- Runtime outputs (sim2sim / viewer logs & recordings) ---
+outputs/
+
+# --- Backup motion clips (never trained on — see CLAUDE.md z2 glob convention) ---
+*.bak
+
+# --- Office source docs (markdown derivatives are committed, not the .docx) ---
+*.doc
+*.docx
+
+# --- USD assets (large; kept out of git, load from local/server asset store) ---
+*.usd
+*.usda
+*.usdc

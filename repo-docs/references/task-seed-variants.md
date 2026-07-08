@@ -1,0 +1,84 @@
+# Task and Seed Variant Matrix
+
+This repo has two kinds of training tasks:
+
+- **Baseline tasks**: registered by default in `legged_lab/envs/__init__.py`.
+- **Seed variants**: experiment-specific task variants stored under `legged_lab/envs/dreame/seeds/`. They are not registered by default.
+
+## Current Task List
+
+| task name | category | default registered | source config | experiment/log dir | purpose |
+| --- | --- | --- | --- | --- | --- |
+| `walk_z1_transfer` | baseline | yes | `legged_lab/envs/dreame/walk_z1_transfer_cfg.py` | `logs/walk_z1_transfer/` | Z1 transfer walk/run task, forward curriculum target `vx_final=3.5`. |
+| `walk_z1_transfer_vx6` | baseline | yes | `legged_lab/envs/dreame/walk_z1_transfer_vx6_cfg.py` | `logs/walk_z1_transfer_vx6/` | Z1 transfer high-speed variant, forward curriculum target `vx_final=6.0`. |
+| `z2_walk` | baseline | yes | `legged_lab/envs/dreame/z2_walk_cfg.py` | `logs/z2_walk/` | Z2 31-DoF walk task. |
+| `walk_z1_omni_run` | baseline | yes | `legged_lab/envs/dreame/walk_z1_omni_run_cfg.py` | `logs/walk_z1_omni_run/` | Z1 omni-run task with bidirectional `vx`, lateral `vy`, and yaw-rate commands. |
+| `walk_z1_omni_run_seed003_idle20_prior23` | seed variant | no | `legged_lab/envs/dreame/seeds/seed003_omni_idle20_prior23/z1_omni_idle20_prior23_cfg.py` | `logs/walk_z1_omni_run_seed003_idle20_prior23/` | Z1 omni-run experiment with `rel_standing_envs=0.20` and duplicated idle txt entries so idle AMP prior is `3/13 ~= 23%`. |
+
+## Removed Seed Variants
+
+`seed001_vel_tracking` and `seed002_omni_idle20` were removed from this working copy. The remaining seed003 config is self-contained and no longer imports seed002.
+
+If those ablations are needed again, restore them from old notes/commits instead of re-registering them in the baseline task map.
+
+## Seed003 Behavior
+
+`walk_z1_omni_run_seed003_idle20_prior23` differs from baseline `walk_z1_omni_run` in two places:
+
+| item | baseline `walk_z1_omni_run` | seed003 |
+| --- | --- | --- |
+| standing command ratio | baseline command config | `rel_standing_envs=0.20` |
+| command range `vx` | `(-1.0, 3.0)` | same |
+| command range `vy` | `(-0.5, 0.5)` | same |
+| command range `wz` | `(-1.5, 1.5)` | same |
+| AMP prior dataset | original omni-run txt set | `z1_omni_run_seed3_idleboost` |
+| idle prior probability | `1/11 ~= 9.1%` | `3/13 ~= 23.1%` |
+| registration | automatic baseline task | explicit via `--extra_task_register` |
+
+## Run Commands
+
+Baseline:
+
+```bash
+python legged_lab/scripts/train.py --task=walk_z1_omni_run --seed=1 --headless --logger=tensorboard --num_envs=8
+```
+
+Seed003:
+
+```bash
+python legged_lab/scripts/train.py \
+  --extra_task_register=legged_lab.envs.dreame.seeds.seed003_omni_idle20_prior23.register \
+  --task=walk_z1_omni_run_seed003_idle20_prior23 \
+  --seed=3 \
+  --headless --logger=tensorboard --num_envs=8
+```
+
+Fast update Seed003:
+
+```bash
+python legged_lab/scripts/train.py \
+  --extra_task_register=legged_lab.envs.dreame.seeds.seed003_omni_idle20_prior23.register \
+  --task=walk_z1_omni_run_seed003_idle20_prior23 \
+  --seed=3 \
+  --headless --logger=tensorboard --num_envs=1024 \
+  --num-steps-per-env=16 \
+  --num-learning-epochs=3 \
+  --num-mini-batches=2
+```
+
+## Naming Rule
+
+Use this pattern for future variants:
+
+```text
+<base_task>_seedNNN_<short_change_name>
+```
+
+Examples:
+
+| future task | suggested folder |
+| --- | --- |
+| `walk_z1_omni_run_seed004_widecmd` | `legged_lab/envs/dreame/seeds/seed004_omni_widecmd/` |
+| `walk_z1_omni_run_seed005_idle30_prior30` | `legged_lab/envs/dreame/seeds/seed005_omni_idle30_prior30/` |
+
+Keep baseline task configs unchanged. Put experiment reward terms, command ranges, and registration files inside the corresponding seed folder.
