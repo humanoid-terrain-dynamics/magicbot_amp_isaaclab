@@ -1,0 +1,10 @@
+from setuptools import setup, find_packages
+
+setup(
+    name='biped_lcm_types',
+    version='0.1',
+    packages=find_packages(),
+    description='biped_lcm_types library in Python',
+    author='Li Hongliang',
+    author_email='lihongliang@dreame.com',
+)

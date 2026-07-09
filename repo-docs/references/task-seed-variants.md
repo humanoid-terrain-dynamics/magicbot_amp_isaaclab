@@ -14,6 +14,7 @@ This repo has two kinds of training tasks:
 | `z2_walk` | baseline | yes | `legged_lab/envs/dreame/z2_walk_cfg.py` | `logs/z2_walk/` | Z2 31-DoF walk task. |
 | `walk_z1_omni_run` | baseline | yes | `legged_lab/envs/dreame/walk_z1_omni_run_cfg.py` | `logs/walk_z1_omni_run/` | Z1 omni-run task with bidirectional `vx`, lateral `vy`, and yaw-rate commands. |
 | `walk_z1_omni_run_seed003_idle20_prior23` | seed variant | no | `legged_lab/envs/dreame/seeds/seed003_omni_idle20_prior23/z1_omni_idle20_prior23_cfg.py` | `logs/walk_z1_omni_run_seed003_idle20_prior23/` | Z1 omni-run experiment with `rel_standing_envs=0.20` and duplicated idle txt entries so idle AMP prior is `3/13 ~= 23%`. |
+| `walk_z1_omni_run_seed004_omni_gravel` | seed variant | no | `legged_lab/envs/dreame/seeds/seed004_omni_gravel/z1_omni_gravel_cfg.py` | `logs/walk_z1_omni_run_seed004_omni_gravel/` | Z1 omni-run terrain-generator seed that inherits seed003 idle prior, trains on `GRAVEL_TERRAINS_CFG`, defaults to 4096 envs and fast-update PPO settings, raises AMP reward weight, and adds zero-command drift penalties. |
 
 ## Removed Seed Variants
 
@@ -34,6 +35,21 @@ If those ablations are needed again, restore them from old notes/commits instead
 | AMP prior dataset | original omni-run txt set | `z1_omni_run_seed3_idleboost` |
 | idle prior probability | `1/11 ~= 9.1%` | `3/13 ~= 23.1%` |
 | registration | automatic baseline task | explicit via `--extra_task_register` |
+
+## Seed004 Behavior
+
+`walk_z1_omni_run_seed004_omni_gravel` keeps seed003's command distribution and idle-boosted AMP prior, then switches training from the flat plane to IsaacLab terrain generator gravel.
+
+| item | seed003 | seed004 |
+| --- | --- | --- |
+| terrain | `plane` | `generator` with `GRAVEL_TERRAINS_CFG` |
+| terrain curriculum | n/a | enabled by the terrain generator |
+| initial terrain level | n/a | `max_init_terrain_level=0` |
+| default env count | inherited baseline default | `4096` |
+| height scanner | `0.2m x 0.2m`, critic-only | `1.6m x 1.0m`, critic-only |
+| AMP reward target | `0.6` | `0.8` |
+| PPO fast-update default | inherited agent default | `num_steps_per_env=16`, `num_learning_epochs=3`, `num_mini_batches=4` |
+| extra reward | none | zero-command linear/yaw drift penalties |
 
 ## Run Commands
 
@@ -64,6 +80,16 @@ python legged_lab/scripts/train.py \
   --num-steps-per-env=16 \
   --num-learning-epochs=3 \
   --num-mini-batches=2
+```
+
+Seed004 gravel terrain:
+
+```bash
+python legged_lab/scripts/train.py \
+  --extra_task_register=legged_lab.envs.dreame.seeds.seed004_omni_gravel.register \
+  --task=walk_z1_omni_run_seed004_omni_gravel \
+  --seed=4 \
+  --headless --logger=tensorboard --num_envs=4096
 ```
 
 ## Naming Rule

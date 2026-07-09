@@ -1,0 +1,7 @@
+package running_test.debug;
+
+
+struct single_spi_to_canfd_cmd_t
+{
+    int16_t    ctrl_word;
+}

@@ -1,0 +1,53 @@
+/**
+ * @brief 严格遵循用户原始EtherCAT PDO协议
+ *  0x7010 主站下发
+ *  0x6000 从站上传 
+ */
+package running_test.debug;
+
+/*主站下发  (0x7010) */ 
+struct single_ecat_only_motor_cmd_t
+{
+    int16_t    ctrl_word;
+    float    tar_pos;
+    int16_t    tar_vel;
+    int16_t    tar_cur;
+    int16_t    tar_tor;
+    int16_t    pos_kp;
+    int16_t    vel_kp;
+    int16_t    pos_ki;
+    int16_t    vel_ki;
+}
+
+/*从站上传  (0x6000) */
+struct single_ecat_only_motor_state_t
+{
+    int16_t    status_word;
+    float    pos_h;
+    float    pos_l;
+    int16_t    cur_vel;
+    int16_t    cur_cur;
+    int16_t    cur_tor;
+    int16_t    res1;
+    int16_t    res2;
+    int16_t    res3;
+    int16_t    res4;
+}
+
+/*主站下发多电机控制 */
+struct comm_ecat_only_cmd_t
+{
+    // 时间戳（纳秒）
+    int64_t timestamp;
+    int32_t         num_joints;
+    single_ecat_only_motor_cmd_t    joints[num_joints];
+}
+
+/*从站上传多电机状态 */
+struct comm_ecat_only_state_t
+{
+    // 时间戳（纳秒）
+    int64_t timestamp;
+    int32_t         num_joints;
+    single_ecat_only_motor_state_t    joints[num_joints];
+}

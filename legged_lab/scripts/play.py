@@ -17,6 +17,7 @@
 # and is distributed under the BSD-3-Clause license.
 
 import argparse
+import importlib
 import os
 import signal
 import subprocess
@@ -39,6 +40,12 @@ parser = argparse.ArgumentParser(description="Train an RL agent with RSL-RL.")
 parser.add_argument("--task", type=str, default=None, help="Name of the task.")
 parser.add_argument("--num_envs", type=int, default=None, help="Number of environments to simulate.")
 parser.add_argument("--seed", type=int, default=None, help="Seed used for the environment")
+parser.add_argument(
+    "--extra_task_register",
+    type=str,
+    default=None,
+    help="Optional module path that registers experiment-specific tasks.",
+)
 parser.add_argument("--cmd_vx", type=float, default=0.0, help="Fixed command linear x velocity.")
 parser.add_argument("--cmd_vy", type=float, default=0.0, help="Fixed command linear y velocity.")
 parser.add_argument("--cmd_wz", type=float, default=0.0, help="Fixed command yaw angular velocity.")
@@ -186,6 +193,9 @@ from legged_lab.envs import *  # noqa:F401, F403
 from legged_lab.mdp.rewards import compute_feet_y_distance_parts, compute_touchdown_downward_speed_parts
 from legged_lab.utils.cli_args import update_rsl_rl_cfg
 from legged_lab.terrains import GRAVEL_TERRAINS_CFG, ROUGH_TERRAINS_CFG
+
+if args_cli.extra_task_register:
+    importlib.import_module(args_cli.extra_task_register)
 
 _TERRAIN_PRESETS = {
     "gravel": GRAVEL_TERRAINS_CFG,

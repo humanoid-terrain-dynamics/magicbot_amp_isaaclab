@@ -38,6 +38,7 @@ outputs/
 # --- Office source docs (markdown derivatives are committed, not the .docx) ---
 *.doc
 *.docx
+repo-docs/sim2real/无NV操作方式.md
 
 # --- USD assets (large; kept out of git, load from local/server asset store) ---
 *.usd

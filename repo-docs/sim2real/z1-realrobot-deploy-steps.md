@@ -145,6 +145,18 @@ python legged_lab/scripts/play.py \
 
 跑完产物在 `logs/walk_z1_transfer/<run>/exported/policy.onnx`。
 
+可选 seed 变体要先注册再导出。例如 `walk_z1_omni_run_seed003_idle20_prior23` 的模型需要加：
+
+```bash
+python legged_lab/scripts/play.py \
+    --extra_task_register=legged_lab.envs.dreame.seeds.seed003_omni_idle20_prior23.register \
+    --task=walk_z1_omni_run_seed003_idle20_prior23 \
+    --num_envs=1 --headless --device cuda:0 \
+    --load_run <你的run目录名> --checkpoint model_16800_best_so_far.pt
+```
+
+`play.py` 按 `logs/<experiment>/<run>/` 查 checkpoint。如果模型已经被归档到 `checkpoints/<name>/`，导出前先把 `model_*.pt`、`agent.yaml`、`env.yaml` 放回或链接到对应的 `logs/<experiment>/<run>/` 目录，再用上面的 `--load_run` 指向这个 run 目录名。
+
 > **两个坑**
 > 1. **这步要拉起完整 IsaacLab app + GPU**，本地 Windows 3050 6GB 基本起不来——**通常在 A100（`isaaclab_232` 环境）做**，再把 onnx 拉回来。
 > 2. **归一化器已经被烤进 onnx**（[`amp_on_policy_runner.py`](../../../rsl_rl/rsl_rl/runners/amp_on_policy_runner.py) 的 `EmpiricalNormalization`，导出时 `normalizer=runner.obs_normalizer` 一并写入）。所以喂给 onnx 的 obs **必须是原始未归一化值**，板子端**不要再做一次归一化**。
