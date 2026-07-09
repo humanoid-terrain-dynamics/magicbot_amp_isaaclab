@@ -17,4 +17,5 @@
 # and is distributed under the BSD-3-Clause license.
 
 from legged_lab.assets.dreame_lite.dreame import *
+from legged_lab.assets.dreame_lite.xs import XS_ACTION_SCALE, XS_CFG, XS_URDF_JOINT_NAMES
 from legged_lab.assets.dreame_lite.z2 import Z2_ACTION_SCALE, Z2_CFG, Z2_CYLINDER_CFG, Z2_URDF_JOINT_NAMES

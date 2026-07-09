@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 import isaaclab.utils.math as math_utils
@@ -968,3 +969,71 @@ def feet_early_lift_reward(
     reward = (w_height * height_reward + w_vel * vel_reward) * early_mask
     reward_sum = torch.sum(reward, dim=1)
     return reward_sum.reshape(env.num_envs)
+
+
+def torque_speed_constraint(
+    env: BaseEnv | DreameEnv,
+    gear_ratios: dict[str, float],
+    motor_torque_inst_max: float = 3.6,
+    motor_torque_cont_rated: float = 1.21,
+    rpm_constant_torque: float = 3000.0,
+    rpm_cutoff: float = 6000.0,
+    inst_penalty_weight: float = 100.0,
+    cont_penalty_weight: float = 5.0,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """TN (torque-speed) motor constraint penalty.
+
+    Converts joint-side torque/velocity to motor-side using per-joint gear ratios,
+    then penalizes excess over the instantaneous and continuous (speed-dependent)
+    torque limits.  The continuous limit follows a constant-power curve:
+
+        T_cont(n) = T_rated                 for n <= rpm_constant_torque
+        T_cont(n) = T_rated * rpm_const / n for rpm_const < n <= rpm_cutoff
+        T_cont(n) = 0                        for n > rpm_cutoff
+
+    Loss per joint = inst_w * max(|tau_motor| - inst_max, 0)
+                   + cont_w * max(|tau_motor| - T_cont(n), 0)
+
+    Returns the sum across joints (mean would under-penalize multi-joint violations).
+
+    NOTE: motor specs and gear ratios are parameterized via kwargs for easy tuning.
+    Replace the default values with actual XS actuator data before training.
+    """
+    asset: Articulation = env.scene[asset_cfg.name]
+    joint_vel = asset.data.joint_vel[:, asset_cfg.joint_ids]  # rad/s
+    joint_torque = asset.data.computed_torque[:, asset_cfg.joint_ids]  # N·m
+
+    # Resolve per-joint gear ratios (fallback to 1.0 if no pattern matches).
+    gear = torch.ones(len(asset_cfg.joint_ids), device=joint_vel.device, dtype=joint_vel.dtype)
+    for joint_expr, ratio in gear_ratios.items():
+        joint_ids, _ = asset.find_joints(name_keys=[joint_expr], preserve_order=False)
+        if len(joint_ids) == 0:
+            continue
+        joint_ids_t = torch.tensor(joint_ids, device=gear.device, dtype=torch.long)
+        target_ids_t = torch.tensor(asset_cfg.joint_ids, device=gear.device, dtype=torch.long)
+        match = target_ids_t[:, None] == joint_ids_t[None, :]
+        gear = torch.where(match.any(dim=1), torch.full_like(gear, float(ratio)), gear)
+
+    gear_b = gear.unsqueeze(0)  # (1, num_joints)
+
+    # Joint → motor side conversion.
+    n_rpm = torch.abs(joint_vel) * (60.0 / (2.0 * math.pi)) * gear_b  # motor RPM
+    tau_motor = torch.abs(joint_torque) / gear_b  # motor torque (N·m)
+
+    # Continuous speed-dependent limit (constant-power curve).
+    t_cont = torch.where(
+        n_rpm <= rpm_constant_torque,
+        torch.full_like(tau_motor, motor_torque_cont_rated),
+        torch.where(
+            n_rpm <= rpm_cutoff,
+            motor_torque_cont_rated * rpm_constant_torque / torch.clamp(n_rpm, min=1e-6),
+            torch.zeros_like(tau_motor),
+        ),
+    )
+
+    inst_excess = torch.clamp(tau_motor - motor_torque_inst_max, min=0.0)
+    cont_excess = torch.clamp(tau_motor - t_cont, min=0.0)
+
+    loss = inst_penalty_weight * inst_excess + cont_penalty_weight * cont_excess
+    return torch.sum(loss, dim=1)

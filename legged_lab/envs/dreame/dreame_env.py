@@ -240,48 +240,72 @@ class DreameEnv(VecEnv):
         self.feet_cfg.resolve(self.scene)
 
         #TODO
-        self.feet_body_ids, _ = self.robot.find_bodies(
-            name_keys=["left_ankle_roll_link", "right_ankle_roll_link"], preserve_order=True
+        _feet_body_names = (
+            self.cfg.robot.feet_body_names
+            if self.cfg.robot.feet_body_names
+            else ["left_ankle_roll_link", "right_ankle_roll_link"]
         )
-        self.hand_body_ids, _ = self.robot.find_bodies(
-            name_keys=["left_wrist_yaw_link", "right_wrist_yaw_link"], preserve_order=True
+        self.feet_body_ids, _ = self.robot.find_bodies(name_keys=_feet_body_names, preserve_order=True)
+        _hand_body_names = (
+            self.cfg.robot.hand_body_names
+            if self.cfg.robot.hand_body_names
+            else ["left_wrist_yaw_link", "right_wrist_yaw_link"]
         )
-        self.elbow_body_ids, _ = self.robot.find_bodies(
-            name_keys=["left_elbow_link", "right_elbow_link"], preserve_order=True
+        self.hand_body_ids, _ = self.robot.find_bodies(name_keys=_hand_body_names, preserve_order=True)
+        _elbow_body_names = (
+            self.cfg.robot.elbow_body_names
+            if self.cfg.robot.elbow_body_names
+            else ["left_elbow_link", "right_elbow_link"]
         )
-        self.knee_body_ids, _ = self.robot.find_bodies(
-            name_keys=["left_knee_link", "right_knee_link"], preserve_order=True
+        self.elbow_body_ids, _ = self.robot.find_bodies(name_keys=_elbow_body_names, preserve_order=True)
+        _knee_body_names = (
+            self.cfg.robot.knee_body_names
+            if self.cfg.robot.knee_body_names
+            else ["left_knee_link", "right_knee_link"]
         )
+        self.knee_body_ids, _ = self.robot.find_bodies(name_keys=_knee_body_names, preserve_order=True)
         # Z2: head_yaw_link; Z1: head_link (single head body, no pitch/yaw joints).
+        # head_body_names: None = auto-detect; [] = no head (e.g. XS); list = explicit.
         self.head_body_ids: list[int] = []
-        for _head_body_name in ("head_yaw_link", "head_link"):
-            if _head_body_name in self.robot.body_names:
+        _head_body_names_cfg = self.cfg.robot.head_body_names
+        if _head_body_names_cfg is not None:
+            if len(_head_body_names_cfg) > 0:
                 self.head_body_ids, _ = self.robot.find_bodies(
-                    name_keys=[_head_body_name], preserve_order=True
+                    name_keys=_head_body_names_cfg, preserve_order=True
                 )
-                break
-        self.left_leg_ids, _ = self.robot.find_joints(
-            name_keys=[
+        else:
+            for _head_body_name in ("head_yaw_link", "head_link"):
+                if _head_body_name in self.robot.body_names:
+                    self.head_body_ids, _ = self.robot.find_bodies(
+                        name_keys=[_head_body_name], preserve_order=True
+                    )
+                    break
+        _left_leg_names = (
+            self.cfg.robot.left_leg_joint_names
+            if self.cfg.robot.left_leg_joint_names
+            else [
                 "left_hip_pitch_joint",
                 "left_hip_roll_joint",
                 "left_hip_yaw_joint",
                 "left_knee_joint",
                 "left_ankle_pitch_joint",
                 "left_ankle_roll_joint",
-            ],
-            preserve_order=True,
+            ]
         )
-        self.right_leg_ids, _ = self.robot.find_joints(
-            name_keys=[
+        _right_leg_names = (
+            self.cfg.robot.right_leg_joint_names
+            if self.cfg.robot.right_leg_joint_names
+            else [
                 "right_hip_pitch_joint",
                 "right_hip_roll_joint",
                 "right_hip_yaw_joint",
                 "right_knee_joint",
                 "right_ankle_pitch_joint",
                 "right_ankle_roll_joint",
-            ],
-            preserve_order=True,
+            ]
         )
+        self.left_leg_ids, _ = self.robot.find_joints(name_keys=_left_leg_names, preserve_order=True)
+        self.right_leg_ids, _ = self.robot.find_joints(name_keys=_right_leg_names, preserve_order=True)
         waist_joint_names = (
             self.cfg.robot.waist_joint_names
             if self.cfg.robot.waist_joint_names
@@ -320,10 +344,24 @@ class DreameEnv(VecEnv):
         n_head = len(self.head_ids)
         self._amp_prev_head_pos = torch.zeros(self.num_envs, max(n_head, 1), device=self.device)
         self._amp_prev_head_valid = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
-        self.ankle_joint_ids, _ = self.robot.find_joints(
-            name_keys=["left_ankle_pitch_joint", "right_ankle_pitch_joint", "left_ankle_roll_joint", "right_ankle_roll_joint"],
-            preserve_order=True,
+        _ankle_joint_names = (
+            self.cfg.robot.ankle_joint_names
+            if self.cfg.robot.ankle_joint_names
+            else [
+                "left_ankle_pitch_joint",
+                "right_ankle_pitch_joint",
+                "left_ankle_roll_joint",
+                "right_ankle_roll_joint",
+            ]
         )
+        self.ankle_joint_ids, _ = self.robot.find_joints(name_keys=_ankle_joint_names, preserve_order=True)
+
+        # Optional: explicit AMP end-effector body IDs for non-Z1/Z2 robots.
+        self._amp_ee_body_ids: list[int] = []
+        if self.cfg.robot.amp_end_effector_body_names:
+            self._amp_ee_body_ids, _ = self.robot.find_bodies(
+                name_keys=self.cfg.robot.amp_end_effector_body_names, preserve_order=True
+            )
 
         self.obs_scales = self.cfg.normalization.obs_scales
         self.add_noise = self.cfg.noise.add_noise
@@ -796,9 +834,16 @@ class DreameEnv(VecEnv):
         # Terminate when the base tilt exceeds the configured orientation threshold.
         g_b = self.robot.data.projected_gravity_b  # (N, 3)
         tilt = torch.acos(torch.clamp(-g_b[:, 2], -1.0, 1.0))
-        bad_orientation = tilt >= (0.3 * np.pi)
+        _tilt_threshold = float(getattr(self.cfg, "tilt_threshold_rad", 0.3 * np.pi))
+        bad_orientation = tilt >= _tilt_threshold
         cmd_bad_tracking = self._check_command_tracking_failure()
         reset_buf = contact_termination | bad_orientation | cmd_bad_tracking
+
+        # Optional: terminate when base height drops below threshold (fall/collapse).
+        if getattr(self.cfg, "enable_base_height_termination", False):
+            _height_threshold = float(getattr(self.cfg, "base_height_threshold", 0.3))
+            fallen_by_height = self.robot.data.root_pos_w[:, 2] < _height_threshold
+            reset_buf |= fallen_by_height
 
         reset_buf |= time_out_buf
         return reset_buf, time_out_buf
@@ -977,8 +1022,13 @@ class DreameEnv(VecEnv):
                 torso_ang_vel_xy,
             ]
         )
-        amp_parts.extend(
-            [
+
+        # End-effector positions: use explicit cfg list when set (e.g. XS),
+        # otherwise fall back to Z1/Z2 hardcoded 9-element order.
+        if self._amp_ee_body_ids:
+            ee_parts = [_body_pos_in_base(bid) for bid in self._amp_ee_body_ids]
+        else:
+            ee_parts = [
                 left_hand_pos,
                 right_hand_pos,
                 left_foot_pos,
@@ -989,7 +1039,7 @@ class DreameEnv(VecEnv):
                 right_knee_pos,
                 head_pos,
             ]
-        )
+        amp_parts.extend(ee_parts)
         return torch.cat(tuple(amp_parts), dim=-1)
 
     @staticmethod

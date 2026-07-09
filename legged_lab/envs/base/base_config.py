@@ -75,6 +75,16 @@ class RobotCfg:
     amp_leg_only: bool = False
     # Ignore PhysX self-collisions between upper body (torso/arms/head) and legs.
     filter_upper_lower_self_collision: bool = False
+    # --- Optional body/joint overrides for non-Z1/Z2 robots (e.g. XS).
+    # When non-empty, DreameEnv uses these instead of the hardcoded Z1/Z2 names.
+    hand_body_names: list = []
+    elbow_body_names: list = []
+    knee_body_names: list = []
+    head_body_names: list | None = None  # None = auto-detect; [] = no head.
+    left_leg_joint_names: list = []
+    right_leg_joint_names: list = []
+    ankle_joint_names: list = []
+    amp_end_effector_body_names: list = []
 
 
 @configclass

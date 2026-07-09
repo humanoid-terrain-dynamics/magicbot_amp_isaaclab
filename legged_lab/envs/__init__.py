@@ -29,6 +29,10 @@ from legged_lab.envs.dreame.walk_z1_transfer_vx6_cfg import (
     DreameZ1TransferVx6WalkAgentCfg,
     DreameZ1TransferVx6WalkFlatEnvCfg,
 )
+from legged_lab.envs.dreame.xs_run_cfg import (
+    DreameXSOmniRunAgentCfg,
+    DreameXSOmniRunFlatEnvCfg,
+)
 from legged_lab.envs.dreame.z2_walk_cfg import (
     DreameZ2WalkAgentCfg,
     DreameZ2WalkFlatEnvCfg,
@@ -41,3 +45,4 @@ task_registry.register(
 )
 task_registry.register("walk_z1_omni_run", DreameEnv, DreameZ1OmniRunFlatEnvCfg(), DreameZ1OmniRunAgentCfg())
 task_registry.register("z2_walk", DreameEnv, DreameZ2WalkFlatEnvCfg(), DreameZ2WalkAgentCfg())
+task_registry.register("xs_run", DreameEnv, DreameXSOmniRunFlatEnvCfg(), DreameXSOmniRunAgentCfg())
