@@ -15,6 +15,7 @@ This repo has two kinds of training tasks:
 | `walk_z1_omni_run` | baseline | yes | `legged_lab/envs/dreame/walk_z1_omni_run_cfg.py` | `logs/walk_z1_omni_run/` | Z1 omni-run task with bidirectional `vx`, lateral `vy`, and yaw-rate commands. |
 | `walk_z1_omni_run_seed003_idle20_prior23` | seed variant | no | `legged_lab/envs/dreame/seeds/seed003_omni_idle20_prior23/z1_omni_idle20_prior23_cfg.py` | `logs/walk_z1_omni_run_seed003_idle20_prior23/` | Z1 omni-run experiment with `rel_standing_envs=0.20` and duplicated idle txt entries so idle AMP prior is `3/13 ~= 23%`. |
 | `walk_z1_omni_run_seed004_omni_gravel` | seed variant | no | `legged_lab/envs/dreame/seeds/seed004_omni_gravel/z1_omni_gravel_cfg.py` | `logs/walk_z1_omni_run_seed004_omni_gravel/` | Z1 omni-run terrain-generator seed that inherits seed003 idle prior, trains on `GRAVEL_TERRAINS_CFG`, defaults to 4096 envs and fast-update PPO settings, raises AMP reward weight, and adds zero-command drift penalties. |
+| `walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err` | seed variant | no | `legged_lab/envs/dreame/seeds/seed005_omni_gravel_penalty_on_vel_err/z1_omni_gravel_penalty_on_vel_err_cfg.py` | `logs/walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err/` | Seed004 follow-up that keeps gravel/idle prior/PPO settings but ramps command-error curriculum targets to `x=-1.5`, `y=-3.0`, `yaw=-2.5`. |
 
 ## Removed Seed Variants
 
@@ -50,6 +51,20 @@ If those ablations are needed again, restore them from old notes/commits instead
 | AMP reward target | `0.6` | `0.8` |
 | PPO fast-update default | inherited agent default | `num_steps_per_env=16`, `num_learning_epochs=3`, `num_mini_batches=4` |
 | extra reward | none | zero-command linear/yaw drift penalties |
+| command-tracking reward weights | `x=-1.0`, `y=-2.0`, `yaw=-1.5` | unchanged |
+| command-tracking termination | `fail_time=3.0s`, `lin_err=0.35`, `yaw_err=0.25` | relaxed to `fail_time=4.0s`, `lin_err=0.50`, `yaw_err=0.35` |
+
+The detailed seed003-vs-seed004 reward/termination comparison and A100 training snapshot live in `legged_lab/envs/dreame/seeds/seed004_omni_gravel/README.md`.
+
+## Seed005 Behavior
+
+`walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err` isolates a stronger velocity-error penalty experiment on top of seed004. Terrain, command ranges, idle prior, stand-still drift penalties, AMP settings, PPO defaults, and command-tracking termination thresholds stay the same as seed004. Only the command-error reward curriculum targets change:
+
+| term | seed004 target | seed005 target |
+| --- | ---: | ---: |
+| `lin_vel_x_cmd_error_l2` | `-1.0` | `-1.5` |
+| `lin_vel_y_cmd_error_l2` | `-2.0` | `-3.0` |
+| `ang_vel_z_cmd_error_l2` | `-1.5` | `-2.5` |
 
 ## Run Commands
 
@@ -89,6 +104,16 @@ python legged_lab/scripts/train.py \
   --extra_task_register=legged_lab.envs.dreame.seeds.seed004_omni_gravel.register \
   --task=walk_z1_omni_run_seed004_omni_gravel \
   --seed=4 \
+  --headless --logger=tensorboard --num_envs=4096
+```
+
+Seed005 stronger velocity-error penalties:
+
+```bash
+python legged_lab/scripts/train.py \
+  --extra_task_register=legged_lab.envs.dreame.seeds.seed005_omni_gravel_penalty_on_vel_err.register \
+  --task=walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err \
+  --seed=5 \
   --headless --logger=tensorboard --num_envs=4096
 ```
 

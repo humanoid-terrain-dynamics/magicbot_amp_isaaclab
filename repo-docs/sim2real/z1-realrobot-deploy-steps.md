@@ -106,6 +106,61 @@ sudo LD_LIBRARY_PATH=./plugin:$LD_LIBRARY_PATH taskset c0 ./dreame_ctrl s 1 r g
 
 ![rb + rl 两个终端正常运行](images/rb_rl_terminals.png)
 
+## 3588 实机目录结构快照（2026-07-09 只读核验）
+
+这台 `192.168.54.110` 上当前已经有两层部署结构：
+
+| 路径 | 角色 |
+| --- | --- |
+| `/opt/rbctrl` | 系统服务正在使用的本体控制安装版，入口是 `dreame_ctrl` 和 `humanoid_controller.sh` |
+| `/opt/rlctrl` | 系统服务正在使用的 RL 推理安装版，入口是 `controller`，模型目录是 `/opt/rlctrl/rknn_model/rl_models_z1/` |
+| `/home/eame/yyh_lab_walk_run/rbctrl` | 可对照的开发副本 |
+| `/home/eame/yyh_lab_walk_run/rl_ctrl_litehumanoid` | 可对照/可编译的 RL 控制开发副本，含 `src/RLCtrl/Agent.cpp`、`src/RLCtrl/FSM/*.cpp`、`build/lib/controller`、`build/lib/librlctrl.so` |
+
+当前服务态不是手动双终端，而是 `humanoid_controller.service` 拉起 `/opt/rbctrl/humanoid_controller.sh`。该脚本会：
+
+1. 重启 EtherCAT、设置 multicast route、清理日志。
+2. 在 `/opt/rbctrl` 下以 `taskset c0 ./dreame_ctrl s 1 r g` 启动本体控制。
+3. 在 `/opt/rlctrl` 下以 `taskset 20 bash /opt/rlctrl/rl_run_z1.sh` 启动 RL 推理；`rl_run_z1.sh` 实际执行：
+
+```bash
+/opt/rlctrl/controller /opt/rlctrl/rknn_model/rl_models_z1/
+```
+
+`rl_ctrl_litehumanoid` 的 `main.cpp` 只做三件事：创建 `RLCtrl::Agent`、从命令行传入目录 `loadRknnFiles(argv[1])`、然后 `start()`/`spin()`。真正的模型匹配和 FSM 逻辑在 `Agent.cpp` 和 `src/RLCtrl/FSM/*.cpp`。
+
+### 与当前 `policy_79` 直接相关的槽位
+
+2026-07-09 从新板 `~/xinyuzhu/{rb,rl}` 拉回的快照显示：`Agent.h` 里同时有
+`LITEBOY_WALK_*` 和 `LITEBOY_RUN_*` 两套维度，但 `loadPolicy()` 对文件名包含
+`policy_79` 的模型实际调用的是 `LITEBOY_WALK_INPUTNUMS/ACTION_NUMS`。切到 FSM 79 时，
+`policyLoopEvent()` 会把 `HIS_LEN` 设为 `6`，所以当前 `policy_79` 不是 840→23，而是
+49 单帧、6 帧 history、12 输出。
+
+| 槽位 | 单帧输入 | history | RKNN 输入 | RKNN 输出 | FSM |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `policy_79` | `LITEBOY_WALK_INPUTNUMS = 49` | `HIS_LEN = 6` | `294` | `LITEBOY_WALK_ACTION_NUMS = 12` | `fsm79Loop` |
+| `policy_78` / `policy_87` | `LITEBOY_RUN_INPUTNUMS = 84` | `HIS_LEN = 10` | `840` | `LITEBOY_RUN_ACTION_NUMS = 23` | `fsm78Loop` / `fsm87Loop` |
+
+`loadPolicy()` 按文件名包含关系匹配模型；只要 `.rknn` 文件名里包含 `policy_79`，就会加载到这个槽位。板端当前已有 `/opt/rlctrl/rknn_model/rl_models_z1/policy_79_1211_14000.rknn`，开发副本里也有 `policy_79_opt.rknn`。
+
+`fsm79Loop` 的 49 维单帧 obs 主要顺序是：
+
+```text
+odom velocity estimate(3),
+base angular velocity + roll/pitch(5),
+command(3),
+leg joint pos(12),
+selected arm pos(2),
+leg joint vel(12),
+selected arm vel(2),
+last actions(14),
+foot/ankle features(6),
+sin/cos phase(2)
+```
+
+这和本仓库当前 IsaacLab `DreameEnv.compute_current_observations()` 的 84 维训练观测并不等价；如果要把本仓库导出的 84→23 策略接到这套板端框架，更自然的候选是已有的 `policy_78` / `policy_87` run 槽位，或者需要修改板端 `policy_79` 的维度、history 和 `fsm79Loop` 拼 obs/action 的逻辑。RKNN 运行封装只负责 `float32 vector -> rknn_run -> float32 output`，不会帮忙检查 obs/action 语义。
+
 ## Step 7：用手柄切换 FSM 状态机，真机实操
 
 rb/rl 都起来后，用**手柄控制器**切换机器人的 FSM 状态。本例执行的是 `dance_stop` 状态机。手柄按键映射参见 **云卓 T12 遥控器指南**（以执行 `dance_stop` 为例）。
@@ -129,7 +184,7 @@ rb/rl 都起来后，用**手柄控制器**切换机器人的 FSM 状态。本�
 | 文件 | 是什么 | 用途 |
 | --- | --- | --- |
 | `model_XXXX.pt`（**你现在有的**） | 训练 checkpoint：actor + critic + 优化器 + AMP 判别器 + normalizer + iter | 只能 `--resume` 继续训，**不能直接部署** |
-| `exported/policy.onnx`（**真机最终要的**） | 仅 actor 网络 + **已内嵌归一化器** | 转 RKNN 后丢板子跑 |
+| `exported/policy.onnx`（**真机最终要的**） | 导出的 actor policy | 转 RKNN 后丢板子跑 |
 | `exported/policy.pt` | TorchScript actor + normalizer | 仿真端 / 纯推理端用（sim2sim 可直接吃） |
 
 ### ① 在本仓库用 `play.py` 导出 onnx
@@ -157,22 +212,18 @@ python legged_lab/scripts/play.py \
 
 `play.py` 按 `logs/<experiment>/<run>/` 查 checkpoint。如果模型已经被归档到 `checkpoints/<name>/`，导出前先把 `model_*.pt`、`agent.yaml`、`env.yaml` 放回或链接到对应的 `logs/<experiment>/<run>/` 目录，再用上面的 `--load_run` 指向这个 run 目录名。
 
-> **两个坑**
-> 1. **这步要拉起完整 IsaacLab app + GPU**，本地 Windows 3050 6GB 基本起不来——**通常在 A100（`isaaclab_232` 环境）做**，再把 onnx 拉回来。
-> 2. **归一化器已经被烤进 onnx**（[`amp_on_policy_runner.py`](../../../rsl_rl/rsl_rl/runners/amp_on_policy_runner.py) 的 `EmpiricalNormalization`，导出时 `normalizer=runner.obs_normalizer` 一并写入）。所以喂给 onnx 的 obs **必须是原始未归一化值**，板子端**不要再做一次归一化**。
-
 ### 完整链路流程图
 
 ```mermaid
 flowchart TB
-    subgraph REPO["① 本仓库 — 训练 + 导出（需 GPU + IsaacLab，通常在 A100）"]
+    subgraph REPO["① 本仓库 — 训练 + 导出"]
         CKPT["model_XXXX.pt<br/>训练 checkpoint<br/>actor+critic+优化器+判别器+normalizer"]
         PLAY["play.py<br/>--task walk_z1_transfer<br/>--load_run &lt;run&gt; --checkpoint model_XXXX.pt"]
-        ONNX["exported/policy.onnx<br/>仅 actor + 已内嵌归一化器<br/>（同时导出 policy.pt JIT）"]
+        ONNX["exported/policy.onnx<br/>导出的 actor policy<br/>（同时导出 policy.pt JIT）"]
         CKPT --> PLAY --> ONNX
     end
     subgraph X86["② 部署侧 — ONNX→RKNN（不在本仓库，rknn-toolkit2，一般在 x86 PC）"]
-        CONV["rknn-toolkit2 转换<br/>（需向真机端同学确认工具与 mean/std 对齐）"]
+        CONV["rknn-toolkit2 转换"]
         RKNN["*.rknn"]
         CONV --> RKNN
     end
@@ -193,10 +244,10 @@ flowchart TB
 
 ### 第一大隐患：obs/action 契约必须逐位对齐
 
-onnx 只封装了"网络结构 + 归一化"，**不含 obs 怎么拼、action 怎么解释**。板子上的 `rl_ctrl_litehumanoid` 组装 obs 的**顺序、维度、拼接方式**必须和训练时 [`dreame_env.py`](../../../legged_lab/envs/dreame/dreame_env.py) 的 `compute_current_observations()` 逐位一致，否则策略会**静默乱跑**（不报错，机器人直接摔）。action 输出同理：关节顺序（`urdf_joint_ids`）、action scale、PD 目标都要对上。
+onnx 只封装网络本身，**不含 obs 怎么拼、action 怎么解释**。板子上的 `rl_ctrl_litehumanoid` 组装 obs 的**顺序、维度、拼接方式**必须和训练时 [`dreame_env.py`](../../../legged_lab/envs/dreame/dreame_env.py) 的 `compute_current_observations()` 逐位一致，否则策略会**静默乱跑**（不报错，机器人直接摔）。action 输出同理：关节顺序（`urdf_joint_ids`）、action scale、PD 目标都要对上。
 
 > **建议先拿 sim2sim 当中转验证**：onnx 在 MuJoCo 里能走出和 IsaacLab 一致的步态，再去碰真机——能把"obs 契约错了"这类问题在仿真里就暴露掉。权威契约见 [`repo-docs/references/sim2sim.md`](../references/sim2sim.md)（sim2sim 就是把 exported policy 接到另一个推理引擎的桥，和接 RKNN 是同一类问题）。
 
 ---
 
-证据状态：本页真机操作步骤来自外部 Word 文档《Z1-Robot sim2real 上机步骤（以执行 `dance_stop` 状态机为例）.docx》（2026-07-09 整理），命令与路径均为真机端，未在本仓库内运行验证；原文档命令笔误（`$LLD_LIBRARY_PATH}`）已就地修正并标注。文末「本仓库侧」一节的导出命令与归一化器行为基于本仓库源码确认（[`play.py:569-573`](../../../legged_lab/scripts/play.py)、[`amp_on_policy_runner.py`](../../../rsl_rl/rsl_rl/runners/amp_on_policy_runner.py)）；ONNX→RKNN 一节为部署侧流程，本仓库内无对应代码，未经本地验证。
+证据状态：本页真机操作步骤来自外部 Word 文档《Z1-Robot sim2real 上机步骤（以执行 `dance_stop` 状态机为例）.docx》（2026-07-09 整理）；原文档命令笔误（`$LLD_LIBRARY_PATH}`）已就地修正并标注。3588 快照基于 2026-07-09 对 `eame@192.168.54.110` 的只读 SSH 检查：`ps -ef`、`systemctl --type=service`、`/opt/rbctrl/humanoid_controller.sh`、`/opt/rlctrl/rl_run_z1.sh`、`/home/eame/yyh_lab_walk_run/rl_ctrl_litehumanoid/src/RLCtrl/Agent.cpp`、`src/RLCtrl/FSM/fsm79.cpp`。文末「本仓库侧」一节的导出命令基于本仓库源码确认（[`play.py:569-573`](../../../legged_lab/scripts/play.py)）；ONNX→RKNN 一节为部署侧流程，本仓库内无对应代码。

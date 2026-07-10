@@ -44,3 +44,12 @@ repo-docs/sim2real/无NV操作方式.md
 *.usd
 *.usda
 *.usdc
+
+# --- Scratch / sim2real / external SDKs (not part of training code) ---
+AAAtmp/
+deploy/
+biped_lcm_types/
+humanoid_lcm_latest/
+humanoid_x11/
+lite_humanoid_controller/
+magicbot-z1_sdk/

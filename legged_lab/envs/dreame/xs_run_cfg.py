@@ -188,8 +188,8 @@ class XSRewardCfg:
     termination_penalty = RewTerm(func=mdp.is_terminated, weight=-200.0)
 
     # --------------------- gait periodicity --------------------------------
-    gait_feet_frc_peria = RewTerm(func=mdp.gait_feet_frc_peria, weight=0.5, params={"delta_t": 0.02, "cmd_threshold": 0.1})
-    gait_feet_spd_peria = RewTerm(func=mdp.gait_feet_spd_peria, weight=0.5, params={"delta_t": 0.02, "cmd_threshold": 0.1})
+    gait_feet_frc_perio = RewTerm(func=mdp.gait_feet_frc_perio, weight=0.5, params={"delta_t": 0.02, "cmd_threshold": 0.1})
+    gait_feet_spd_perio = RewTerm(func=mdp.gait_feet_spd_perio, weight=0.5, params={"delta_t": 0.02, "cmd_threshold": 0.1})
 
     # --------------------- TN torque-speed constraint ----------------------
     torque_speed_constraint = RewTerm(
@@ -440,7 +440,7 @@ class DreameXSOmniRunFlatEnvCfg:
 class DreameXSOmniRunAgentCfg(RslRlOnPolicyRunnerCfg):
     seed = 42
     device = "cuda:0"
-    num_steps_per_env = 24
+    num_steps_per_env = 16
     max_iterations = 50000
     empirical_normalization = False
     policy = RslRlPpoActorCriticCfg(
@@ -457,7 +457,7 @@ class DreameXSOmniRunAgentCfg(RslRlOnPolicyRunnerCfg):
         use_clipped_value_loss=True,
         clip_param=0.2,
         entropy_coef=0.005,
-        num_learning_epochs=5,
+        num_learning_epochs=3,
         num_mini_batches=4,
         learning_rate=1.0e-3,
         schedule="adaptive",
