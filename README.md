@@ -41,4 +41,22 @@ python legged_lab/scripts/play.py --task=walk_z1_transfer --num_envs=1 --headles
 
 This repo keeps Z1/Z2 IsaacLab assets, AMP motion data, shared environment code, reward/terrain/sensor utilities, and the vendored AMP `rsl_rl`. It intentionally excludes the old `AAAtmp/`, broad historical tasks, generated logs, exported ad hoc policies, and MuJoCo scratch outputs from the source workspace.
 
-Experimental seed variants live under `legged_lab/envs/dreame/seeds/` and are **not** registered by default (opt-in via `--extra_task_register`). Only `seed003_omni_idle20_prior23` is kept; `seed001_vel_tracking` and `seed002_omni_idle20` have been removed. See [`repo-docs/references/task-seed-variants.md`](repo-docs/references/task-seed-variants.md).
+## Seeds
+
+Experimental reward/command variants per robot body live under `legged_lab/envs/dreame/seeds/` and are **not** registered by default (opt-in via `--extra_task_register`). Each `seedXXX_*` is one training experiment; `seed001`/`seed002` were removed.
+
+| Seed | Body | Summary |
+|---|---|---|
+| `seed003_omni_idle20_prior23` | Z1 (23-DoF) | omni-run + ~20% idle reset (adds a stand-still branch) + AMP prior 2.3. **Best Z1 so far** — zero-command stands still, vx/wz track well; only gap is vy. Best ckpt `model_35700`. |
+| `seed004_omni_gravel` | Z1 | omni-run on gravel, **no idle** — weaker than seed003 (poor vy, zero-command jitter). |
+| `seed005_omni_gravel_penalty_on_vel_err` | Z1 | gravel + velocity-error penalty variant. |
+| `seed006_z2_highspeed_yawidle` | Z2 (31-DoF) | high-speed (vx up to 3.5) + idle20; adds cmd-error-l2 terms to fix base `z2_walk` arc-walk / lateral drift at vx≥2.0. |
+| `seed007_xs_run` | XS (15-DoF) | XS high-speed run; fast-update PPO timing only (s16/e3), **no reward delta** over base `XSRewardCfg` (`xs_run_cfg.py`). |
+
+Per-body reward-weight comparisons (full tables + deltas vs baseline) live next to the seeds:
+
+- [`REWARD_COMPARE_Z1.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_Z1.md) — seed003/004/005 vs `DreameZ1OmniRunRewardCfg`
+- [`REWARD_COMPARE_Z2.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_Z2.md) — seed006 vs base `z2_walk`
+- [`REWARD_COMPARE_XS.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_XS.md) — seed007 / base `XSRewardCfg`
+
+See also [`repo-docs/references/task-seed-variants.md`](repo-docs/references/task-seed-variants.md).

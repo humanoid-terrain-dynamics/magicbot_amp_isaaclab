@@ -22,12 +22,26 @@ env/
 .claude/
 
 # --- Training artifacts (live on the server, not in repo — see CLAUDE.md) ---
-checkpoints/
 logs/
 exported/
 videos/
 runs/
 wandb/
+
+# Checkpoints: 默认全部忽略；仅放行各 README.md 评价为「理想」的策略
+/checkpoints/**
+!/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/
+!/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/README.md
+!/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/source_manifest.txt
+!/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/best_so_far_model_35700.pt
+!/checkpoints/walk_z1_transfer/
+!/checkpoints/walk_z1_transfer/README.md
+!/checkpoints/walk_z1_transfer/source_manifest.txt
+!/checkpoints/walk_z1_transfer/best_so_far_model_19100.pt
+!/checkpoints/z2_walk/
+!/checkpoints/z2_walk/README.md
+!/checkpoints/z2_walk/source_manifest.txt
+!/checkpoints/z2_walk/best_so_far_model_33400.pt
 
 # --- Runtime outputs (sim2sim / viewer logs & recordings) ---
 outputs/

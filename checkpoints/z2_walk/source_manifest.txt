@@ -1,0 +1,9 @@
+﻿task=z2_walk
+selection=highest_mean_reward_checkpoint
+best_iter=33400
+best_mean_reward=88.01
+remote=/data/pan-hh/AMP/logs/z2_walk/2026-07-06_23-40-05/model_33400.pt
+remote_size=27746058
+local_file=best_so_far_model_33400.pt
+note=Selected by parsing training stdout log for highest 'Mean reward' at an exact saved checkpoint iteration; not latest checkpoint.
+previous_wrong_latest_removed=best_so_far_model_35500.pt

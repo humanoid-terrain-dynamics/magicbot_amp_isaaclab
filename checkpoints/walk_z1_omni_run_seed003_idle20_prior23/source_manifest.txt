@@ -1,0 +1,9 @@
+﻿task=walk_z1_omni_run_seed003_idle20_prior23
+selection=highest_mean_reward_checkpoint
+best_iter=35700
+best_mean_reward=143.31
+remote=/data/pan-hh/magicbot_amp_isaaclab/logs/walk_z1_omni_run_seed003_idle20_prior23/2026-07-08_23-57-44_idle20_prior23_fastupd_s16_e3_mb2_env1024/model_35700.pt
+remote_size=24489631
+local_file=best_so_far_model_35700.pt
+note=Selected by parsing training stdout log for highest 'Mean reward' at an exact saved checkpoint iteration; not latest checkpoint.
+previous_wrong_latest_removed=best_so_far_model_41100.pt

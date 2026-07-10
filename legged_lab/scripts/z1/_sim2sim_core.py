@@ -401,17 +401,27 @@ class MujocoAmpRunner:
         self.data.qvel[:] = 0.0
         self.data.qpos[7:] = 0.0
         self.data.qpos[self._qpos_addr_policy] = self.cfg.default_dof_pos
-        # base height
+        # base height + upright orientation (wxyz); explicit so init == reset
         self.data.qpos[2] = self.cfg.base_z
+        self.data.qpos[3:7] = (1.0, 0.0, 0.0, 0.0)
         mujoco.mj_forward(self.model, self.data)
 
-    def _reset_sim_state(self, clear_command: bool = True) -> None:
-        """Reset MuJoCo state and policy-side recurrent/history buffers."""
+    def _reset_sim_state(self, clear_command: bool = True, reset_step: bool = True) -> None:
+        """Reset to the **initial standing pose** + zero velocity, and clear policy buffers.
+
+        Always restores: upright base orientation (identity quaternion), base at the
+        origin at ``base_z``, policy joints at ``default_dof_pos``, zero ``qvel`` -- so a
+        reset (manual ``R`` or auto-fall-reset) returns the robot to a clean stand even
+        after a fall. ``clear_command`` zeros the velocity command (default -> stand at
+        0 0 0). ``reset_step=False`` keeps the run's step counter so the overall
+        ``--duration`` still progresses (used by auto-fall-reset).
+        """
         if clear_command:
             self.command_vel[:] = 0.0
         self.paused = False
         self.action[:] = 0.0
-        self.episode_step = 0
+        if reset_step:
+            self.episode_step = 0
         self.gait_phase[:] = 0.0
         self.phase_ratio = np.array(self.cfg.gait_air_ratio, dtype=np.float64)
         self.phase_offset = np.array(self.cfg.gait_phase_offset, dtype=np.float64)
@@ -420,7 +430,14 @@ class MujocoAmpRunner:
         self.data.qpos[7:] = 0.0
         self.data.qpos[self._qpos_addr_policy] = self.cfg.default_dof_pos
         self.data.qpos[0:3] = np.array([0.0, 0.0, self.cfg.base_z], dtype=np.float64)
+        self.data.qpos[3:7] = (1.0, 0.0, 0.0, 0.0)  # upright orientation (wxyz)
         mujoco.mj_forward(self.model, self.data)
+
+    def _is_fallen(self) -> bool:
+        """Fall detection: pelvis below 60% of base height, or non-finite state."""
+        if not np.isfinite(self.data.qpos).all():
+            return True
+        return self._pelvis_z() < self.cfg.base_z * 0.6
 
     # ----- setup helpers ----- #
     def _validate_robot_config(self) -> None:
@@ -577,7 +594,11 @@ class MujocoAmpRunner:
     # ----- main loop ----- #
     def run(self, duration: float, headless: bool, smoke_steps: int = 0,
             command: Optional[Sequence[float]] = None, headless_video: Optional[str] = None,
-            video_fps: float = 50.0, video_width: int = 640, video_height: int = 368) -> dict:
+            video_fps: float = 50.0, video_width: int = 640, video_height: int = 368,
+            auto_reset: bool = False, keep_cmd_on_fall: bool = False) -> dict:
+        self.auto_reset = auto_reset
+        self.keep_cmd_on_fall = keep_cmd_on_fall
+        self._resets = 0
         if command is not None:
             self.command_vel = np.array(command, dtype=np.float64)
             self._clamp_command()
@@ -626,6 +647,10 @@ class MujocoAmpRunner:
             self.episode_step += 1
             self._update_gait()
             min_z = min(min_z, self._pelvis_z())
+            if self.auto_reset and self._is_fallen():
+                self._resets += 1
+                self._reset_sim_state(clear_command=not self.keep_cmd_on_fall, reset_step=False)
+                continue
             if not np.isfinite(self.data.qpos).all():
                 break
         elapsed = time.perf_counter() - t0
@@ -642,9 +667,10 @@ class MujocoAmpRunner:
         sim_time = max(self.episode_step * self.dt_control, 1e-9)
         displacement = final_pos - start_pos
         avg_vel = displacement / sim_time
-        fell = final_z < (self.cfg.base_z * 0.6)
+        fell = (self._resets > 0) or (final_z < (self.cfg.base_z * 0.6))
         result = {
             "robot": self.cfg.name, "policy_kind": self.policy_kind, "steps": self.episode_step,
+            "resets": self._resets,
             "actor_in_dim": self.actor_in_dim, "num_action": self.num_action, "frame_dim": self.frame_dim,
             "elapsed_s": round(elapsed, 3), "final_pelvis_z": round(final_z, 4),
             "min_pelvis_z": round(min_z, 4), "finite_qpos": finite, "fell": fell,
@@ -797,7 +823,8 @@ COMMAND_PROFILES = {
 def run(robot: str, policy_path: str, model_path: Optional[str] = None, duration: float = 100.0,
         headless: bool = False, smoke: int = 0, command: Optional[Sequence[float]] = None,
         headless_video: Optional[str] = None, video_fps: float = 50.0,
-        video_width: int = 640, video_height: int = 368) -> dict:
+        video_width: int = 640, video_height: int = 368,
+        auto_reset: bool = False, keep_cmd_on_fall: bool = False) -> dict:
     if robot not in ROBOTS:
         raise ValueError(f"unknown robot '{robot}'; choose from {list(ROBOTS)}")
     cfg = ROBOTS[robot]()
@@ -814,6 +841,8 @@ def run(robot: str, policy_path: str, model_path: Optional[str] = None, duration
         video_fps=video_fps,
         video_width=video_width,
         video_height=video_height,
+        auto_reset=auto_reset,
+        keep_cmd_on_fall=keep_cmd_on_fall,
     )
 
 
@@ -840,6 +869,10 @@ def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
     parser.add_argument("--video-fps", type=float, default=50.0, help="FPS used when writing --headless-video.")
     parser.add_argument("--video-width", type=int, default=640, help="Video width for --headless-video.")
     parser.add_argument("--video-height", type=int, default=368, help="Video height for --headless-video.")
+    parser.add_argument("--auto-reset", action="store_true",
+                        help="Auto-reset to the initial standing pose when the robot falls (pelvis < 60%% base_z).")
+    parser.add_argument("--keep-cmd-on-fall", action="store_true",
+                        help="With --auto-reset, keep the velocity command across a fall-reset (default: clear to 0 0 0).")
     args = parser.parse_args()
 
     policy = args.policy or latest_checkpoint(default_policy_dir)
@@ -867,6 +900,8 @@ def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
         video_fps=args.video_fps,
         video_width=args.video_width,
         video_height=args.video_height,
+        auto_reset=args.auto_reset,
+        keep_cmd_on_fall=args.keep_cmd_on_fall,
     )
     if args.smoke > 0:
         ok = "PASS" if res.get("pass") else "FAIL"
@@ -889,6 +924,10 @@ def main() -> None:
     parser.add_argument("--video-fps", type=float, default=50.0)
     parser.add_argument("--video-width", type=int, default=640)
     parser.add_argument("--video-height", type=int, default=368)
+    parser.add_argument("--auto-reset", action="store_true",
+                        help="Auto-reset to the initial standing pose when the robot falls (pelvis < 60%% base_z).")
+    parser.add_argument("--keep-cmd-on-fall", action="store_true",
+                        help="With --auto-reset, keep the velocity command across a fall-reset (default: clear to 0 0 0).")
     args = parser.parse_args()
     res = run(
         args.robot,
@@ -902,6 +941,8 @@ def main() -> None:
         args.video_fps,
         args.video_width,
         args.video_height,
+        args.auto_reset,
+        args.keep_cmd_on_fall,
     )
     print(f"[{'smoke PASS' if args.smoke>0 and res.get('pass') else 'done'}] {res}")
 
