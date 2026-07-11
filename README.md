@@ -1,13 +1,14 @@
 ﻿# MagicBot AMP IsaacLab
 
-This is the clean Z1/Z2 IsaacLab AMP training package extracted from the larger `AMP/` workspace. It keeps only the pieces needed to train and play the current IsaacLab tasks:
+This is the clean Z1/Z2/XS IsaacLab AMP training package extracted from the larger `AMP/` workspace. It keeps only the pieces needed to train and play the current IsaacLab tasks:
 
 - `walk_z1_transfer`
 - `walk_z1_transfer_vx6`
 - `walk_z1_omni_run`
 - `z2_walk`
+- `xs_run`
 
-The detailed migration guide lives in `repo-docs/`. For a framework diagram of the IsaacLab training loop (data → env → runner → play/export), see [`repo-docs/architecture.md`](repo-docs/architecture.md). Start with `repo-docs/README.md`, then read `repo-docs/walkthroughs/one-real-run.md` for the full training path.
+The detailed migration guide lives in `docs/`. For a framework diagram of the IsaacLab training loop (data -> env -> runner -> play/export), see [`docs/architecture.md`](docs/architecture.md). Start with [`docs/README.md`](docs/README.md), then read [`docs/walkthroughs/one-real-run.md`](docs/walkthroughs/one-real-run.md) for the full training path.
 
 ## Install
 
@@ -24,10 +25,12 @@ Do not replace the vendored `rsl_rl/` with upstream `rsl_rl`; this copy contains
 
 ```bash
 python legged_lab/scripts/train.py --task=walk_z1_transfer --headless --logger=tensorboard --num_envs=4096 --device cuda:0
+python legged_lab/scripts/train.py --task=walk_z1_omni_run --headless --logger=tensorboard --num_envs=4096 --device cuda:0
 python legged_lab/scripts/train.py --task=z2_walk --headless --logger=tensorboard --num_envs=64 --device cuda:0
+python legged_lab/scripts/train.py --task=xs_run --headless --logger=tensorboard --num_envs=4096 --device cuda:0
 ```
 
-For a quick import/runtime smoke test, lower `--num_envs` to `8`.
+For a quick import/runtime smoke test, lower `--num_envs` to `8` and add `--max_iterations=1`.
 
 ## Play And Export
 
@@ -39,7 +42,7 @@ python legged_lab/scripts/play.py --task=walk_z1_transfer --num_envs=1 --headles
 
 ## Kept Scope
 
-This repo keeps Z1/Z2 IsaacLab assets, AMP motion data, shared environment code, reward/terrain/sensor utilities, and the vendored AMP `rsl_rl`. It intentionally excludes the old `AAAtmp/`, broad historical tasks, generated logs, exported ad hoc policies, and MuJoCo scratch outputs from the source workspace.
+This repo keeps Z1/Z2/XS IsaacLab assets, AMP motion data, shared environment code, reward/terrain/sensor utilities, sim2sim helpers, and the vendored AMP `rsl_rl`. It intentionally excludes the old `AAAtmp/`, broad historical tasks, generated logs, exported ad hoc policies, and MuJoCo scratch outputs from the source workspace.
 
 ## Seeds
 
@@ -51,12 +54,13 @@ Experimental reward/command variants per robot body live under `legged_lab/envs/
 | `seed004_omni_gravel` | Z1 | omni-run on gravel, **no idle** — weaker than seed003 (poor vy, zero-command jitter). |
 | `seed005_omni_gravel_penalty_on_vel_err` | Z1 | gravel + velocity-error penalty variant. |
 | `seed006_z2_highspeed_yawidle` | Z2 (31-DoF) | high-speed (vx up to 3.5) + idle20; adds cmd-error-l2 terms to fix base `z2_walk` arc-walk / lateral drift at vx≥2.0. |
-| `seed007_xs_run` | XS (15-DoF) | XS high-speed run; fast-update PPO timing only (s16/e3), **no reward delta** over base `XSRewardCfg` (`xs_run_cfg.py`). |
+| `seed008_z1_omni_gravel_lateral_prior` | Z1 | gravel omni-run with additional lateral-prior AMP clips; opt-in ablation for `vy` behavior. |
+| `seed009_xs_stance_fix` | XS (15-DoF) | XS stance-fix ablation; adds positive `stand_upright` reward on top of the base XS init-pose and actuator fixes. Current A100 hosted run uses `XS_SKIP_TERRAIN_FILTER=1` while the scalable terrain-collision filtering path is being replaced. |
 
 Per-body reward-weight comparisons (full tables + deltas vs baseline) live next to the seeds:
 
 - [`REWARD_COMPARE_Z1.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_Z1.md) — seed003/004/005 vs `DreameZ1OmniRunRewardCfg`
 - [`REWARD_COMPARE_Z2.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_Z2.md) — seed006 vs base `z2_walk`
-- [`REWARD_COMPARE_XS.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_XS.md) — seed007 / base `XSRewardCfg`
+- [`REWARD_COMPARE_XS.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_XS.md) — seed009 / base `XSRewardCfg`
 
-See also [`repo-docs/references/task-seed-variants.md`](repo-docs/references/task-seed-variants.md).
+See also [`docs/references/task-seed-variants.md`](docs/references/task-seed-variants.md).

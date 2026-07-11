@@ -38,7 +38,9 @@ CLI flags (when invoked directly): ``--robot``, ``--policy``, ``--model``, ``--d
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
 import sys
 import time
 from dataclasses import dataclass, field
@@ -189,6 +191,11 @@ class RobotConfig:
     command_ranges: Optional[Tuple[Tuple[float, float], Tuple[float, float], Tuple[float, float]]] = None
     # IMU sensor names (gyro is body-frame by MuJoCo convention); None => derive from qvel
     gyro_sensor: Optional[str] = "angular-velocity"
+    # Sim-only passive heading anchor: a torsional spring on the free-joint yaw pulling it toward
+    # the initial world heading. NOT an IMU feedback controller (it does not measure yaw to steer
+    # wz); MuJoCo's solver applies the restraint from internal joint state. 0 = disabled.
+    heading_k: float = 0.0   # yaw spring stiffness (N*m/rad)
+    heading_d: float = 0.0   # yaw damper (N*m*s/rad)
 
 
 def _z1_config() -> RobotConfig:
@@ -372,17 +379,23 @@ def infer_contract(in_dim: int, out_dim: int, history: int) -> Tuple[int, int]:
 # Runner
 # --------------------------------------------------------------------------- #
 class MujocoAmpRunner:
-    def __init__(self, cfg: RobotConfig, policy_path: str, model_path: Optional[str] = None):
+    def __init__(self, cfg: RobotConfig, policy_path: str, model_path: Optional[str] = None,
+                 terrain: str = "plane", terrain_level: int = 5,
+                 terrain_mesh: Optional[str] = None, terrain_assets: Optional[str] = None):
         self.cfg = cfg
         self.policy_path = policy_path
         self.model_path = str(model_path or cfg.model_path)
+        self.terrain = terrain
+        self.terrain_level = terrain_level
+        self.terrain_mesh = terrain_mesh
+        self.terrain_assets = terrain_assets
 
         self.policy, in_dim, out_dim, self.policy_kind = load_policy(policy_path)
         self.num_action, self.frame_dim = infer_contract(in_dim, out_dim, cfg.history)
         self.actor_in_dim = in_dim
         self._validate_robot_config()
 
-        self.model = mujoco.MjModel.from_xml_path(self.model_path)
+        self.model, self.spawn_pos = self._load_model_with_terrain()
         self.model.opt.timestep = self.cfg.dt
         self.data = mujoco.MjData(self.model)
         self._build_joint_maps()
@@ -401,10 +414,105 @@ class MujocoAmpRunner:
         self.data.qvel[:] = 0.0
         self.data.qpos[7:] = 0.0
         self.data.qpos[self._qpos_addr_policy] = self.cfg.default_dof_pos
-        # base height + upright orientation (wxyz); explicit so init == reset
-        self.data.qpos[2] = self.cfg.base_z
+        # base position (xy + z) from terrain spawn + upright orientation (wxyz); explicit so init == reset
+        self.data.qpos[0:3] = self.spawn_pos
         self.data.qpos[3:7] = (1.0, 0.0, 0.0, 0.0)
         mujoco.mj_forward(self.model, self.data)
+        self._heading_yaw0 = self._base_yaw()
+
+    # ----- terrain loading ----- #
+    def _gravel_assets_dir(self) -> Path:
+        if self.terrain_assets:
+            return Path(self.terrain_assets)
+        cands = [
+            REPO_ROOT / "checkpoints" / "walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err" / "terrain",
+            REPO_ROOT / "legged_lab" / "assets" / "terrains" / "gravel",
+        ]
+        for c in cands:
+            if c.is_dir():
+                return c
+        return cands[0]
+
+    def _load_gravel_terrain(self) -> Tuple[Path, np.ndarray]:
+        """Inject the gravel heightfield (``.hfd``) as a MuJoCo ``<geom type="hfield">``, remove
+        the flat floor, and return ``(temp_xml_path, spawn_pos)`` for ``self.terrain_level``.
+
+        A heightfield is used (rather than the trimesh) because MuJoCo's box-vs-hfield contact is a
+        stable patch (like a plane), whereas box-vs-mesh yields wobbly single-point contacts that
+        the policy cannot balance on. The temp XML is written next to the robot MJCF so
+        ``<compiler meshdir=...>`` still resolves the robot's own meshes; the .hfd is referenced by
+        absolute path.
+        """
+        d = self._gravel_assets_dir()
+        j = d / "gravel_origins.json"
+        if not j.is_file():
+            raise FileNotFoundError(
+                f"gravel_origins.json not found in {d}. Generate assets with:\n"
+                "  python legged_lab/scripts/export_terrain.py --headless --device cuda:4 "
+                "--out-dir <dir> --cfg gravel\nthen pass --terrain-assets <dir>.")
+        data = json.loads(j.read_text())
+        levels = data.get("levels", {})
+        key = str(self.terrain_level)
+        if key not in levels:
+            raise ValueError(f"--terrain-level {self.terrain_level} not in {sorted(int(k) for k in levels)}")
+
+        hfd_path = (Path(self.terrain_mesh) if (self.terrain_mesh and Path(self.terrain_mesh).is_file())
+                    else d / data["hfield_hfd"])
+        if not hfd_path.is_file():
+            raise FileNotFoundError(f"gravel heightfield .hfd not found: {hfd_path}")
+        nrow = int(data["hfield_nrow"])
+        ncol = int(data["hfield_ncol"])
+        sz = data["hfield_size"]  # [hx, hy, hmax, res]
+        gpos = data.get("hfield_geom_pos", [0.0, 0.0, 0.0])
+        abs_hfd = str(hfd_path.resolve()).replace("\\", "/")
+
+        xml_text = Path(self.model_path).read_text(encoding="utf-8")
+
+        # 1) inject the <hfield> asset
+        hfield_asset = (
+            f'    <hfield name="gravel" nrow="{nrow}" ncol="{ncol}" '
+            f'size="{sz[0]:.4f} {sz[1]:.4f} {sz[2]:.4f} {sz[3]:.4f}" file="{abs_hfd}"/>')
+        if "<asset>" not in xml_text:
+            raise RuntimeError("robot MJCF has no <asset> block to inject the hfield into")
+        xml_text = xml_text.replace("<asset>", "<asset>\n" + hfield_asset, 1)
+
+        # 2) remove the flat floor + add the heightfield geom at the recorded center
+        xml_text, n = re.subn(r'<geom\s+name="floor"[^>]*/>', "", xml_text)
+        if n == 0:
+            print('[sim2sim] WARNING: no <geom name="floor"> to remove.')
+        geom = (f'    <geom name="gravel_floor" type="hfield" hfield="gravel" '
+                f'pos="{gpos[0]:.4f} {gpos[1]:.4f} {gpos[2]:.4f}" '
+                f'friction="1.2 0.02 0.001" rgba="0.55 0.5 0.45 1"/>')
+        if "<worldbody>" not in xml_text:
+            raise RuntimeError("robot MJCF has no <worldbody>")
+        xml_text = xml_text.replace("<worldbody>", "<worldbody>\n" + geom, 1)
+
+        tmp_xml = Path(self.model_path).with_name("_sim2sim_gravel.xml")
+        tmp_xml.write_text(xml_text, encoding="utf-8")
+        o = levels[key]
+        spawn = np.array([o["x"], o["y"], o["z"] + self.cfg.base_z], dtype=np.float64)
+        print(f"[sim2sim] terrain=gravel level={self.terrain_level} | hfield {nrow}x{ncol} "
+              f"| spawn=({o['x']:.2f}, {o['y']:.2f}, {o['z']:.3f})")
+        return tmp_xml, spawn
+
+    def _load_model_with_terrain(self) -> Tuple["mujoco.MjModel", np.ndarray]:
+        """Load the robot MJCF; for gravel, swap the flat floor for the exported gravel mesh set.
+
+        Returns ``(model, spawn_pos)``: ``[0, 0, base_z]`` for a flat plane, or the terrain-origin
+        xy with ``z = origin_z + base_z`` for the chosen gravel level.
+        """
+        if self.terrain == "plane":
+            model = mujoco.MjModel.from_xml_path(self.model_path)
+            return model, np.array([0.0, 0.0, self.cfg.base_z], dtype=np.float64)
+        if self.terrain != "gravel":
+            raise ValueError(f"unknown terrain '{self.terrain}'; use 'plane' or 'gravel'")
+        tmp_xml, spawn = self._load_gravel_terrain()
+        try:
+            model = mujoco.MjModel.from_xml_path(str(tmp_xml))
+        except Exception:
+            tmp_xml.unlink(missing_ok=True)
+            raise
+        return model, spawn
 
     def _reset_sim_state(self, clear_command: bool = True, reset_step: bool = True) -> None:
         """Reset to the **initial standing pose** + zero velocity, and clear policy buffers.
@@ -429,7 +537,7 @@ class MujocoAmpRunner:
         self.data.qvel[:] = 0.0
         self.data.qpos[7:] = 0.0
         self.data.qpos[self._qpos_addr_policy] = self.cfg.default_dof_pos
-        self.data.qpos[0:3] = np.array([0.0, 0.0, self.cfg.base_z], dtype=np.float64)
+        self.data.qpos[0:3] = self.spawn_pos
         self.data.qpos[3:7] = (1.0, 0.0, 0.0, 0.0)  # upright orientation (wxyz)
         mujoco.mj_forward(self.model, self.data)
 
@@ -572,6 +680,21 @@ class MujocoAmpRunner:
         wz = float(self.data.qvel[self._free_dof_base + 5])
         return np.array([vx_vy[0], vx_vy[1], wz], dtype=np.float64)
 
+    def _base_yaw(self) -> float:
+        if self.model.nq < 7:
+            return 0.0
+        return _quat_yaw(np.array(self.data.qpos[3:7], dtype=np.float64))
+
+    def _heading_error(self) -> float:
+        return _wrap_pi(self._base_yaw() - self._heading_yaw0)
+
+    def _apply_heading_anchor(self) -> None:
+        if self._free_dof_base is None or (self.cfg.heading_k == 0.0 and self.cfg.heading_d == 0.0):
+            return
+        yaw_err = self._heading_error()
+        yaw_rate = float(self.data.qvel[self._free_dof_base + 5])
+        self.data.qfrc_applied[self._free_dof_base + 5] = -self.cfg.heading_k * yaw_err - self.cfg.heading_d * yaw_rate
+
     def _make_follow_camera(self) -> mujoco.MjvCamera:
         cam = mujoco.MjvCamera()
         mujoco.mjv_defaultFreeCamera(self.model, cam)
@@ -632,7 +755,9 @@ class MujocoAmpRunner:
             self.action = act.detach().numpy().ravel()[:self.num_action]
             self.action = np.clip(self.action, -self.cfg.clip_action, self.cfg.clip_action)
             for _ in range(self.cfg.decimation):
+                self.data.qfrc_applied[:] = 0.0
                 self._step_control()
+                self._apply_heading_anchor()
                 mujoco.mj_step(self.model, self.data)
             if viewer is not None:
                 if not viewer.is_running():
@@ -680,6 +805,9 @@ class MujocoAmpRunner:
             "base_displacement_xyz": [round(float(v), 4) for v in displacement],
             "avg_base_velocity_xyz": [round(float(v), 4) for v in avg_vel],
             "command": list(self.command_vel),
+            "heading_k": float(self.cfg.heading_k),
+            "heading_d": float(self.cfg.heading_d),
+            "heading_error_rad": round(float(self._heading_error()), 4),
         }
         if headless_video:
             result["headless_video"] = headless_video
@@ -695,7 +823,8 @@ class MujocoAmpRunner:
     def _fmt_measured_velocity(self) -> str:
         vel = self._measured_velocity()
         status = "PAUSED" if self.paused else "RUN"
-        return f"meas: vx={vel[0]:+.2f} vy={vel[1]:+.2f} wz={vel[2]:+.2f} [{status}]"
+        lock = f" yaw={self._heading_error():+.2f}" if self.cfg.heading_k != 0.0 or self.cfg.heading_d != 0.0 else ""
+        return f"meas: vx={vel[0]:+.2f} vy={vel[1]:+.2f} wz={vel[2]:+.2f}{lock} [{status}]"
 
     def _clamp_command(self) -> None:
         if self.cfg.command_ranges is None:
@@ -800,6 +929,16 @@ def _quat_to_rotmat(q_wxyz: np.ndarray) -> np.ndarray:
     ], dtype=np.float64)
 
 
+def _quat_yaw(q_wxyz: np.ndarray) -> float:
+    q = q_wxyz / (np.linalg.norm(q_wxyz) + 1e-12)
+    w, x, y, z = q
+    return float(np.arctan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z)))
+
+
+def _wrap_pi(angle: float) -> float:
+    return float((angle + np.pi) % (2.0 * np.pi) - np.pi)
+
+
 # --------------------------------------------------------------------------- #
 # Entry helpers used by sim2sim.py / sim2sim_z2.py
 # --------------------------------------------------------------------------- #
@@ -820,15 +959,29 @@ COMMAND_PROFILES = {
 }
 
 
+def configure_heading_anchor(cfg: RobotConfig, lock_heading: bool, heading_k: float, heading_d: float) -> None:
+    if lock_heading and heading_k == 0.0 and heading_d == 0.0:
+        heading_k = 50.0
+        heading_d = 6.0
+    cfg.heading_k = float(heading_k)
+    cfg.heading_d = float(heading_d)
+
+
 def run(robot: str, policy_path: str, model_path: Optional[str] = None, duration: float = 100.0,
         headless: bool = False, smoke: int = 0, command: Optional[Sequence[float]] = None,
         headless_video: Optional[str] = None, video_fps: float = 50.0,
         video_width: int = 640, video_height: int = 368,
-        auto_reset: bool = False, keep_cmd_on_fall: bool = False) -> dict:
+        auto_reset: bool = False, keep_cmd_on_fall: bool = False,
+        terrain: str = "plane", terrain_level: int = 5,
+        terrain_mesh: Optional[str] = None, terrain_assets: Optional[str] = None,
+        lock_heading: bool = False, heading_k: float = 0.0, heading_d: float = 0.0) -> dict:
     if robot not in ROBOTS:
         raise ValueError(f"unknown robot '{robot}'; choose from {list(ROBOTS)}")
     cfg = ROBOTS[robot]()
-    runner = MujocoAmpRunner(cfg, policy_path=policy_path, model_path=model_path)
+    configure_heading_anchor(cfg, lock_heading=lock_heading, heading_k=heading_k, heading_d=heading_d)
+    runner = MujocoAmpRunner(cfg, policy_path=policy_path, model_path=model_path,
+                             terrain=terrain, terrain_level=terrain_level,
+                             terrain_mesh=terrain_mesh, terrain_assets=terrain_assets)
     print(f"[sim2sim:{robot}] policy={policy_path} ({runner.policy_kind}) | "
           f"actor_in={runner.actor_in_dim} num_action={runner.num_action} frame={runner.frame_dim} | "
           f"model={runner.model_path}")
@@ -873,6 +1026,22 @@ def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
                         help="Auto-reset to the initial standing pose when the robot falls (pelvis < 60%% base_z).")
     parser.add_argument("--keep-cmd-on-fall", action="store_true",
                         help="With --auto-reset, keep the velocity command across a fall-reset (default: clear to 0 0 0).")
+    parser.add_argument("--terrain", choices=["plane", "gravel"], default="plane",
+                        help="Ground to sim2sim on. 'plane' = the robot MJCF's flat floor (default); "
+                             "'gravel' = swap the floor for the exported gravel mesh (needs --terrain-assets).")
+    parser.add_argument("--terrain-level", type=int, default=5,
+                        help="Gravel difficulty level (row 0=easy/flat, 9=hardest). Ignored for --terrain plane.")
+    parser.add_argument("--terrain-mesh", default=None,
+                        help="Explicit gravel STL path (overrides --terrain-assets search).")
+    parser.add_argument("--terrain-assets", default=None,
+                        help="Dir containing gravel_terrain.stl + gravel_origins.json "
+                             "(default: checkpoints/...seed005.../terrain or legged_lab/assets/terrains/gravel).")
+    parser.add_argument("--lock-heading", action="store_true",
+                        help="Enable a sim-only passive yaw spring/damper to hold the initial world heading.")
+    parser.add_argument("--heading-k", type=float, default=0.0,
+                        help="Yaw spring stiffness for --lock-heading (N*m/rad).")
+    parser.add_argument("--heading-d", type=float, default=0.0,
+                        help="Yaw damping for --lock-heading (N*m*s/rad).")
     args = parser.parse_args()
 
     policy = args.policy or latest_checkpoint(default_policy_dir)
@@ -886,7 +1055,10 @@ def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
         cfg.gait_phase_offset = (0.6, 0.1)
         cfg.gait_cycle = 0.5
     cfg.command_ranges = COMMAND_PROFILES[args.command_profile]
-    runner = MujocoAmpRunner(cfg, policy_path=policy, model_path=args.model)
+    configure_heading_anchor(cfg, lock_heading=args.lock_heading, heading_k=args.heading_k, heading_d=args.heading_d)
+    runner = MujocoAmpRunner(cfg, policy_path=policy, model_path=args.model,
+                             terrain=args.terrain, terrain_level=args.terrain_level,
+                             terrain_mesh=args.terrain_mesh, terrain_assets=args.terrain_assets)
     print(f"[sim2sim:{robot}] task={args.task} | command_profile={args.command_profile} | "
           f"policy={policy} ({runner.policy_kind}) | "
           f"actor_in={runner.actor_in_dim} num_action={runner.num_action} frame={runner.frame_dim} | "
@@ -928,6 +1100,14 @@ def main() -> None:
                         help="Auto-reset to the initial standing pose when the robot falls (pelvis < 60%% base_z).")
     parser.add_argument("--keep-cmd-on-fall", action="store_true",
                         help="With --auto-reset, keep the velocity command across a fall-reset (default: clear to 0 0 0).")
+    parser.add_argument("--terrain", choices=["plane", "gravel"], default="plane",
+                        help="Ground to sim2sim on ('plane' default; 'gravel' swaps the floor for the gravel mesh).")
+    parser.add_argument("--terrain-level", type=int, default=5)
+    parser.add_argument("--terrain-mesh", default=None)
+    parser.add_argument("--terrain-assets", default=None)
+    parser.add_argument("--lock-heading", action="store_true")
+    parser.add_argument("--heading-k", type=float, default=0.0)
+    parser.add_argument("--heading-d", type=float, default=0.0)
     args = parser.parse_args()
     res = run(
         args.robot,
@@ -943,6 +1123,13 @@ def main() -> None:
         args.video_height,
         args.auto_reset,
         args.keep_cmd_on_fall,
+        args.terrain,
+        args.terrain_level,
+        args.terrain_mesh,
+        args.terrain_assets,
+        args.lock_heading,
+        args.heading_k,
+        args.heading_d,
     )
     print(f"[{'smoke PASS' if args.smoke>0 and res.get('pass') else 'done'}] {res}")
 

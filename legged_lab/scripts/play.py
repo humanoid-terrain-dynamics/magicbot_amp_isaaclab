@@ -170,6 +170,12 @@ parser.add_argument(
     default=None,
     help="Override max_init_terrain_level (gravel/rough only).",
 )
+parser.add_argument(
+    "--force-terrain-level",
+    type=int,
+    default=None,
+    help="Force all play envs onto an exact terrain row after scene creation. Use for level sweep videos.",
+)
 
 # append RSL-RL cli arguments
 cli_args.add_rsl_rl_args(parser)
@@ -468,6 +474,22 @@ def _configure_play_terrain(env_cfg, args_cli) -> None:
         scene = env_cfg.scene
         if scene.terrain_type == "generator" and scene.terrain_generator is not None:
             tg = scene.terrain_generator
+            if args_cli.terrain_init_level is not None:
+                scene.max_init_terrain_level = args_cli.terrain_init_level
+            if args_cli.terrain_rows is not None:
+                tg.num_rows = args_cli.terrain_rows
+            if args_cli.terrain_cols is not None:
+                tg.num_cols = args_cli.terrain_cols
+            if args_cli.no_terrain_curriculum:
+                tg.curriculum = False
+            elif args_cli.terrain_curriculum:
+                tg.curriculum = True
+            if args_cli.terrain_diff_min is not None or args_cli.terrain_diff_max is not None:
+                lo = args_cli.terrain_diff_min if args_cli.terrain_diff_min is not None else tg.difficulty_range[0]
+                hi = args_cli.terrain_diff_max if args_cli.terrain_diff_max is not None else tg.difficulty_range[1]
+                tg.difficulty_range = (lo, hi)
+        if scene.terrain_type == "generator" and scene.terrain_generator is not None:
+            tg = scene.terrain_generator
             print(
                 f"[INFO] Play terrain=train (from task cfg): "
                 f"type=generator, grid={tg.num_rows}x{tg.num_cols}, "
@@ -512,6 +534,31 @@ def _configure_play_terrain(env_cfg, args_cli) -> None:
     )
 
 
+def _force_play_terrain_level(env, level: int | None) -> None:
+    """Force all play envs to one terrain row for deterministic level-sweep videos."""
+    if level is None:
+        return
+    terrain = getattr(env.scene, "terrain", None)
+    if terrain is None or not hasattr(terrain, "terrain_levels") or not hasattr(terrain, "terrain_origins"):
+        raise RuntimeError("--force-terrain-level requires generated terrain with terrain_levels/terrain_origins")
+    terrain_origins = terrain.terrain_origins
+    num_rows = int(terrain_origins.shape[0])
+    if level < 0 or level >= num_rows:
+        raise ValueError(f"--force-terrain-level {level} outside terrain rows [0, {num_rows - 1}]")
+    terrain.terrain_levels[:] = int(level)
+    terrain_types = getattr(terrain, "terrain_types", None)
+    if terrain_types is None:
+        terrain_types = torch.zeros_like(terrain.terrain_levels)
+    max_type = int(terrain_origins.shape[1]) - 1
+    terrain_types = torch.clamp(terrain_types.to(device=terrain.terrain_levels.device, dtype=torch.long), 0, max_type)
+    forced_origins = terrain_origins[terrain.terrain_levels.long(), terrain_types].to(env.scene.env_origins.device)
+    env.scene.env_origins[:] = forced_origins
+    if hasattr(terrain, "env_origins"):
+        terrain.env_origins[:] = forced_origins.to(terrain.env_origins.device)
+    unique_levels = sorted(int(v) for v in torch.unique(terrain.terrain_levels).detach().cpu().tolist())
+    print(f"[INFO] Forced play terrain level={level}; unique terrain_levels={unique_levels}", flush=True)
+
+
 def play():
     runner: OnPolicyRunner
     env_cfg: BaseEnvCfg  # noqa:F405
@@ -543,6 +590,7 @@ def play():
 
     env_class = task_registry.get_task_class(env_class_name)
     env = env_class(env_cfg, args_cli.headless)
+    _force_play_terrain_level(env, args_cli.force_terrain_level)
 
     viewport_camera = None
     follow_camera = (args_cli.follow_camera or args_cli.video) and (not args_cli.no_follow_camera)

@@ -231,6 +231,22 @@ def flat_orientation_l2(
     return torch.sum(abs(asset.data.projected_gravity_b[:, :2]), dim=1)
 
 
+def upright_exp(
+    env: BaseEnv | DreameEnv, std: float = 0.3, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")
+) -> torch.Tensor:
+    """Positive reward for keeping the base upright (counterpart to ``flat_orientation_l2``).
+
+    Returns ``exp(-|projected_gravity_xy|^2 / std^2)``: ~1 when upright, decaying toward 0
+    as the base tilts. It is intentionally *not* gated on the command magnitude, so a
+    standing / recovering / falling policy still earns a positive gradient toward staying
+    upright — unlike the velocity-tracking terms, which give ~0 at zero command. Use this
+    to let a heavy humanoid bootstrap active balance that passive PD cannot provide.
+    """
+    asset: Articulation = env.scene[asset_cfg.name]
+    tilt = torch.sum(torch.square(asset.data.projected_gravity_b[:, :2]), dim=1)
+    return torch.exp(-tilt / std**2)
+
+
 def root_height_below_threshold_l2(
     env: BaseEnv | DreameEnv,
     min_height: float = 0.68,

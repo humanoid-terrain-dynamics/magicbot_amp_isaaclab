@@ -150,6 +150,19 @@ class DreameEnv(VecEnv):
             n_pairs = apply_z2_head_filtered_pairs_pre_sim()
             if n_pairs > 0:
                 print(f"[Z2] Head self-collision filters (pre-sim): {n_pairs} pair(s).")
+        elif len(joint_names) == 15 and os.environ.get("XS_SKIP_TERRAIN_FILTER", "").lower() not in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }:
+            from legged_lab.utils.xs_collision_filters import apply_xs_non_contact_ground_filtered_pairs_pre_sim
+
+            n_pairs = apply_xs_non_contact_ground_filtered_pairs_pre_sim()
+            if n_pairs > 0:
+                print(f"[XS] Non-contact terrain collision filters (pre-sim): {n_pairs} pair(s).")
+        elif len(joint_names) == 15:
+            print("[XS] Non-contact terrain collision filters skipped by XS_SKIP_TERRAIN_FILTER.")
 
         self.sim.reset()
 

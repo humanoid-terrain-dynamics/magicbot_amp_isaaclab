@@ -44,12 +44,52 @@ import tkinter as tk
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_MJCF = SCRIPT_DIR / "mjcf" / "MagicBot_XS_floating.xml"
+REPO_ROOT = SCRIPT_DIR.parent
+DEFAULT_Z1_MJCF = (
+    REPO_ROOT
+    / "legged_lab"
+    / "assets"
+    / "dreame_lite"
+    / "dreame_z1"
+    / "mjcf"
+    / "MagicBotZ1_23dof_20260325.xml"
+)
 DEFAULT_PKL_FOLDER = Path(
     r"D:/Users/20174/Downloads/260525_x1_xs_pkl/run_172_walk_pkl/pkl_xs"
 )
 
 XS_NUM_DOF = 15
+Z1_NUM_DOF = 23
+Z1_GMR_NUM_DOF = 24
 ROOT_BODY_NAME = "pelvis"
+Z1_24_TO_23_INDEX = np.array(
+    [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+    ],
+    dtype=np.int32,
+)
 
 RENDER_WIDTH = 1280
 RENDER_HEIGHT = 720
@@ -91,7 +131,29 @@ def iter_pkl_files(folder: str | Path, pattern: str = "*.pkl"):
     yield from sorted(folder.rglob(pattern))
 
 
-def load_pkl_motion(path: str | Path) -> MotionClip:
+def canonicalize_dof_pos(dof_pos: np.ndarray, robot: str, path_name: str) -> np.ndarray:
+    if robot == "xs":
+        if dof_pos.ndim != 2 or dof_pos.shape[1] != XS_NUM_DOF:
+            raise ValueError(
+                f"{path_name} is not a MagicBot XS {XS_NUM_DOF}-DoF PKL clip: "
+                f"got dof_pos shape {dof_pos.shape}"
+            )
+        return dof_pos
+    if robot == "z1":
+        if dof_pos.ndim != 2:
+            raise ValueError(f"{path_name}: expected dof_pos (N,D), got {dof_pos.shape}")
+        if dof_pos.shape[1] == Z1_GMR_NUM_DOF:
+            return dof_pos[:, Z1_24_TO_23_INDEX]
+        if dof_pos.shape[1] == Z1_NUM_DOF:
+            return dof_pos
+        raise ValueError(
+            f"{path_name} is not a MagicBot Z1 {Z1_NUM_DOF}/{Z1_GMR_NUM_DOF}-DoF PKL clip: "
+            f"got dof_pos shape {dof_pos.shape}"
+        )
+    raise ValueError(f"Unsupported robot {robot!r}")
+
+
+def load_pkl_motion(path: str | Path, robot: str = "xs") -> MotionClip:
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"PKL file not found: {path}")
@@ -104,11 +166,7 @@ def load_pkl_motion(path: str | Path) -> MotionClip:
     dof_pos = np.asarray(data["dof_pos"], dtype=np.float64)
     fps = float(np.asarray(data["fps"]).reshape(-1)[0])
 
-    if dof_pos.ndim != 2 or dof_pos.shape[1] != XS_NUM_DOF:
-        raise ValueError(
-            f"{path.name} is not a MagicBot XS {XS_NUM_DOF}-DoF PKL clip: "
-            f"got dof_pos shape {dof_pos.shape}"
-        )
+    dof_pos = canonicalize_dof_pos(dof_pos, robot=robot, path_name=path.name)
     if root_pos.shape[0] != dof_pos.shape[0] or root_quat.shape[0] != dof_pos.shape[0]:
         raise ValueError(
             f"{path.name}: root_pos/root_rot/dof_pos frame counts disagree "
@@ -184,12 +242,14 @@ class App:
         self,
         pkl_files: list[Path],
         mjcf_path: Path,
+        robot: str = "xs",
         loop_each: bool = False,
         max_frames: int = 0,
         decimate: int = 1,
         smooth: int = 0,
     ) -> None:
         self.files = pkl_files
+        self.robot = robot
         self.loop_each = loop_each
         self.max_frames = max_frames
         self.decimate = max(1, decimate)
@@ -200,7 +260,7 @@ class App:
         # Order matters: low-pass at full rate FIRST, then downsample (proper
         # anti-aliasing). So --smooth is always interpreted at the clip's native
         # fps (e.g. w=12 @ 240Hz = 50ms), independent of --decimate.
-        raw = [load_pkl_motion(path) for path in self.files]
+        raw = [load_pkl_motion(path, robot=self.robot) for path in self.files]
         self.motions_raw = [decimate_clip(motion, self.decimate) for motion in raw]
         self.motions_smooth = (
             [decimate_clip(smooth_clip(motion, self.smooth_window), self.decimate) for motion in raw]
@@ -233,7 +293,7 @@ class App:
         self.status_font = load_font(18)
 
         self.root = tk.Tk()
-        self.root.title("MagicBot XS PKL Browser")
+        self.root.title(f"MagicBot {self.robot.upper()} PKL Browser")
         self.root.geometry("1660x860")
         self.root.configure(bg="#131722")
 
@@ -458,7 +518,7 @@ class App:
     def _apply_motion_frame(self, motion: MotionClip, frame_idx: int) -> np.ndarray:
         self.data.qpos[:3] = motion.root_pos[frame_idx]
         self.data.qpos[3:7] = motion.root_quat[frame_idx]   # already wxyz
-        self.data.qpos[7:] = motion.dof_pos[frame_idx]      # 15 hinges, order matches
+        self.data.qpos[7:] = motion.dof_pos[frame_idx]
         self.data.qvel[:] = 0.0
         mj.mj_forward(self.model, self.data)
         return motion.root_pos[frame_idx]
@@ -529,11 +589,17 @@ class App:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--robot",
+        choices=["xs", "z1"],
+        default="xs",
+        help="Robot PKL/model family. Use z1 for LAFAN1/GMR Z1 lateral clips.",
+    )
+    parser.add_argument(
         "--pkl_folder",
         default=str(DEFAULT_PKL_FOLDER),
         help=f"Folder containing XS PKL files (default: {DEFAULT_PKL_FOLDER})",
     )
-    parser.add_argument("--mjcf", default=str(DEFAULT_MJCF), help=f"XS floating MJCF (default: {DEFAULT_MJCF.name})")
+    parser.add_argument("--mjcf", default=None, help="MuJoCo XML path. Defaults to the selected robot model.")
     parser.add_argument("--pattern", default="*.pkl", help="File pattern to match")
     parser.add_argument("--loop_each", action="store_true", help="Loop each clip until you switch")
     parser.add_argument("--max_frames", type=int, default=0, help="0 = full clip")
@@ -555,7 +621,8 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    mjcf_path = Path(args.mjcf)
+    default_mjcf = DEFAULT_Z1_MJCF if args.robot == "z1" else DEFAULT_MJCF
+    mjcf_path = Path(args.mjcf) if args.mjcf is not None else default_mjcf
     if not mjcf_path.exists():
         print(f"MJCF not found: {mjcf_path}")
         return
@@ -572,6 +639,7 @@ def main() -> None:
     App(
         pkl_files=pkl_files,
         mjcf_path=mjcf_path,
+        robot=args.robot,
         loop_each=args.loop_each,
         max_frames=args.max_frames,
         decimate=args.decimate,

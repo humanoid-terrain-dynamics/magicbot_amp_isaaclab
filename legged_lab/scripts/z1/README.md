@@ -12,3 +12,57 @@ Defaults:
 - Checkpoint search dir: `checkpoints/walk_z1_transfer_vx6`
 - MuJoCo XML: `legged_lab/assets/dreame_lite/dreame_z1/mjcf/MagicBotZ1_23dof_20260325.xml`
 
+## Terrain And Heading Checks
+
+Flat MuJoCo smoke:
+
+```bash
+python legged_lab/scripts/z1/sim2sim.py --policy checkpoints/walk_z1_transfer_vx6/model_3200.pt --smoke 200 --headless
+```
+
+Gravel sim2sim uses exported IsaacLab gravel heightfield assets and spawns the robot at the selected terrain
+level origin:
+
+```bash
+python legged_lab/scripts/z1/sim2sim.py ^
+  --policy checkpoints/walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err/best_so_far_model_36100.pt ^
+  --command 2.0 0.0 0.0 ^
+  --terrain gravel --terrain-level 5 ^
+  --terrain-assets checkpoints/walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err/terrain
+```
+
+For visualization-only straight-line checks on rough gravel, add a passive world-yaw anchor:
+
+```bash
+python legged_lab/scripts/z1/sim2sim.py ^
+  --policy checkpoints/walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err/best_so_far_model_36100.pt ^
+  --command 2.0 0.0 0.0 ^
+  --terrain gravel --terrain-level 5 --lock-heading
+```
+
+`--lock-heading` applies a sim-only yaw spring/damper to the floating-base yaw DOF. It does not change the
+policy command or add an IMU heading controller. Use `--heading-k` and `--heading-d` to override the default
+`50.0` / `6.0` values.
+
+## LAFAN1 Retarget And Review
+
+Local Z1 retarget helper:
+
+```bash
+set PYTHONPATH=D:\Desktop_Files\humanoid-terrain-dynamics\magicbot_amp_mjlab\src
+python legged_lab/scripts/z1/bvh_to_amp_npz.py ^
+  --bvh_file D:\Users\20174\Downloads\lafan1\walk2_subject1.bvh ^
+  --start_frame 5805 --end_frame 5865 ^
+  --output_amp outputs\lafan1_lateral_seed008\amp\walk2_subject1_5805_5865_lateral.npz ^
+  --output_pkl outputs\lafan1_lateral_seed008\pkl\walk2_subject1_5805_5865_lateral.pkl ^
+  --output_qpos outputs\lafan1_lateral_seed008\qpos\walk2_subject1_5805_5865_lateral_qpos.npz ^
+  --root_origin_offset --height_adjust
+```
+
+Review generated NPZ clips:
+
+```bash
+python legged_lab/scripts/z1/vis_npz_dataset_labeled.py --npz_folder outputs/lafan1_lateral_seed008/amp --loop_each
+```
+
+The NPZ viewer accepts both GMR Z1 24-DoF clips and this repo's Z1 23-DoF clips. For 24-DoF input it drops the extra GMR joint before applying frames to `MagicBotZ1_23dof_20260325.xml`.
