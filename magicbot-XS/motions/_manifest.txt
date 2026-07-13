@@ -4,6 +4,5 @@
   TEST01_FULL_004_YU.pkl               high_speed        240    180       3.00
   TEST01_FULL_001_YU.pkl               high_speed        240    210       3.50
   GO_FOWARD_FULLRUN_240HZ_001_YU.pkl   high_speed        240    150       2.50
-  TURNLEFT_9MM_240HZ_005_YU.pkl        yaw_curve         240    240       4.00
   SIT_RUN_CICLE_240HZ_006_YU.pkl       yaw_curve         240    270       4.50
   GO_BACK_240HZ_001_YU.pkl             backward          240    180       3.00

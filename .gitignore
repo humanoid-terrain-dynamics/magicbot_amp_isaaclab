@@ -34,6 +34,8 @@ wandb/
 !/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/README.md
 !/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/source_manifest.txt
 !/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/best_so_far_model_35700.pt
+!/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/env.yaml
+!/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/agent.yaml
 !/checkpoints/walk_z1_transfer/
 !/checkpoints/walk_z1_transfer/README.md
 !/checkpoints/walk_z1_transfer/source_manifest.txt
@@ -45,6 +47,11 @@ wandb/
 
 # --- Runtime outputs (sim2sim / viewer logs & recordings) ---
 outputs/
+*.out.log
+*.err.log
+
+# --- Local snapshot archives (dated backups, not source) ---
+magicbot-XS_*.zip
 
 # --- Backup motion clips (never trained on — see CLAUDE.md z2 glob convention) ---
 *.bak

@@ -55,12 +55,13 @@ Experimental reward/command variants per robot body live under `legged_lab/envs/
 | `seed005_omni_gravel_penalty_on_vel_err` | Z1 | gravel + velocity-error penalty variant. |
 | `seed006_z2_highspeed_yawidle` | Z2 (31-DoF) | high-speed (vx up to 3.5) + idle20; adds cmd-error-l2 terms to fix base `z2_walk` arc-walk / lateral drift at vx≥2.0. |
 | `seed008_z1_omni_gravel_lateral_prior` | Z1 | gravel omni-run with additional lateral-prior AMP clips; opt-in ablation for `vy` behavior. |
-| `seed009_xs_stance_fix` | XS (15-DoF) | XS stance-fix ablation; adds positive `stand_upright` reward on top of the base XS init-pose and actuator fixes. Current A100 hosted run uses `XS_SKIP_TERRAIN_FILTER=1` while the scalable terrain-collision filtering path is being replaced. |
+| `seed012_xs_stand20` | XS (15-DoF) | standing-ratio ablation: 20% standing envs + weighted idle-standing AMP prior, run curriculum capped at 8 m/s, TienKung AMP/PPO blend. |
+| `seed013_xs_stand10` | XS (15-DoF) | standing-ratio ablation: same recipe as seed012 with 10% standing envs / AMP prior. |
 
 Per-body reward-weight comparisons (full tables + deltas vs baseline) live next to the seeds:
 
 - [`REWARD_COMPARE_Z1.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_Z1.md) — seed003/004/005 vs `DreameZ1OmniRunRewardCfg`
 - [`REWARD_COMPARE_Z2.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_Z2.md) — seed006 vs base `z2_walk`
-- [`REWARD_COMPARE_XS.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_XS.md) — seed009 / base `XSRewardCfg`
+- [`REWARD_COMPARE_XS.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_XS.md) — seed012/013 / base `XSRewardCfg`
 
 See also [`docs/references/task-seed-variants.md`](docs/references/task-seed-variants.md).

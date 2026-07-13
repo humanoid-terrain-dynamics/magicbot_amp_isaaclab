@@ -37,6 +37,11 @@ python legged_lab/scripts/export_terrain.py --headless --device cuda:4 \
 It builds the same `GRAVEL_TERRAINS_CFG` `TerrainGenerator` the env uses, rasterizes the merged
 trimesh into a MuJoCo heightfield (`.hfd` = `int32 nrow + int32 ncol + nrow*ncol float32`,
 normalized to [0,1] and scaled by `size[2]=hmax`), and writes per-row spawn origins to JSON.
+At runtime, Z1 sim2sim samples the actual `.hfd` surface at the selected level origin and sets
+`pelvis_z = sampled_hfield_z + robot.base_z`; it does not trust the IsaacLab origin `z` directly.
+Each gravel launch also prints a foot-box clearance check against the same heightfield. A healthy
+launch prints `terrain clearance OK`; `SINKING` means at least one foot collision box starts below
+the sampled MuJoCo surface and the terrain/export path should be checked before evaluating behavior.
 
 > **Why a heightfield, not a mesh?** MuJoCo's box-vs-mesh contact yields single-point contacts
 > that the policy cannot balance on (the robot falls even on a flat mesh). A heightfield gives a
@@ -51,4 +56,3 @@ Current local smoke results:
 | Z1 | `checkpoints/walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err/best_so_far_model_36100.pt` | `--terrain plane vx=2.0` | walks ~1.7 m/s, no fall |
 | Z1 | same | `--terrain gravel --terrain-level 0 vx=2.0` | walks 1.71 m/s, no fall (heightfield) |
 | Z1 | same | `--terrain gravel --terrain-level {2,5} vx=2.0` | falls — harder sub-terrain at the spawn; PhysX→MuJoCo contact gap (see seed005 README) |
-

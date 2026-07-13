@@ -1,0 +1,105 @@
+seed: 3
+device: cuda:6
+num_steps_per_env: 16
+max_iterations: 50000
+empirical_normalization: false
+obs_groups: {}
+clip_actions: null
+save_interval: 100
+experiment_name: walk_z1_omni_run_seed003_idle20_prior23
+run_name: idle20_prior23_fastupd_s16_e3_mb2_env1024
+logger: tensorboard
+neptune_project: walk_z1_omni_run_seed003_idle20_prior23
+wandb_project: walk_z1_omni_run_seed003_idle20_prior23
+resume: false
+load_run: .*
+load_checkpoint: model_.*.pt
+class_name: OnPolicyRunner
+policy:
+  class_name: ActorCritic
+  init_noise_std: 1.0
+  noise_std_type: scalar
+  state_dependent_std: false
+  actor_obs_normalization: {}
+  critic_obs_normalization: {}
+  actor_hidden_dims:
+  - 512
+  - 256
+  - 128
+  critic_hidden_dims:
+  - 512
+  - 256
+  - 128
+  activation: elu
+algorithm:
+  class_name: AMPPPO
+  num_learning_epochs: 3
+  num_mini_batches: 2
+  learning_rate: 0.001
+  schedule: adaptive
+  gamma: 0.99
+  lam: 0.95
+  entropy_coef: 0.005
+  desired_kl: 0.01
+  max_grad_norm: 1.0
+  value_loss_coef: 1.0
+  use_clipped_value_loss: true
+  clip_param: 0.2
+  normalize_advantage_per_mini_batch: false
+  rnd_cfg: null
+  symmetry_cfg:
+    use_data_augmentation: true
+    use_mirror_loss: true
+    data_augmentation_func: legged_lab.envs.dreame.symmetry:get_symmetric_states
+    mirror_loss_coeff: 1.0
+runner_class_name: AmpOnPolicyRunner
+amp_reward_coef: 0.6
+enable_amp_reward_coef_curriculum: true
+amp_reward_coef_initial: 0.1
+amp_reward_coef_target: 0.6
+amp_reward_coef_curriculum_iters: 8000
+MOTION_DIR: /data/pan-hh/magicbot_amp_isaaclab/legged_lab/envs/dreame/datasets/motion_amp_expert/z1
+amp_motion_files:
+- /data/pan-hh/magicbot_amp_isaaclab/legged_lab/envs/dreame/datasets/motion_amp_expert/z1_omni_run_seed3_idleboost/idle_stand_090.txt
+- /data/pan-hh/magicbot_amp_isaaclab/legged_lab/envs/dreame/datasets/motion_amp_expert/z1_omni_run_seed3_idleboost/idle_stand_090_boost_a.txt
+- /data/pan-hh/magicbot_amp_isaaclab/legged_lab/envs/dreame/datasets/motion_amp_expert/z1_omni_run_seed3_idleboost/idle_stand_090_boost_b.txt
+- /data/pan-hh/magicbot_amp_isaaclab/legged_lab/envs/dreame/datasets/motion_amp_expert/z1_omni_run_seed3_idleboost/run_ahead_high_fast_004.txt
+- /data/pan-hh/magicbot_amp_isaaclab/legged_lab/envs/dreame/datasets/motion_amp_expert/z1_omni_run_seed3_idleboost/sprint1_subject2_slice_0200_0260.txt
+- /data/pan-hh/magicbot_amp_isaaclab/legged_lab/envs/dreame/datasets/motion_amp_expert/z1_omni_run_seed3_idleboost/sprint1_subject4_slice_0330_0420.txt
+- /data/pan-hh/magicbot_amp_isaaclab/legged_lab/envs/dreame/datasets/motion_amp_expert/z1_omni_run_seed3_idleboost/walk_around_left_001.txt
+- /data/pan-hh/magicbot_amp_isaaclab/legged_lab/envs/dreame/datasets/motion_amp_expert/z1_omni_run_seed3_idleboost/walk_around_left_high_001.txt
+- /data/pan-hh/magicbot_amp_isaaclab/legged_lab/envs/dreame/datasets/motion_amp_expert/z1_omni_run_seed3_idleboost/walk_around_left_high_001_mirror.txt
+- /data/pan-hh/magicbot_amp_isaaclab/legged_lab/envs/dreame/datasets/motion_amp_expert/z1_omni_run_seed3_idleboost/walk_around_right_001.txt
+- /data/pan-hh/magicbot_amp_isaaclab/legged_lab/envs/dreame/datasets/motion_amp_expert/z1_omni_run_seed3_idleboost/walk_around_right_high_002.txt
+- /data/pan-hh/magicbot_amp_isaaclab/legged_lab/envs/dreame/datasets/motion_amp_expert/z1_omni_run_seed3_idleboost/walk_back_002.txt
+- /data/pan-hh/magicbot_amp_isaaclab/legged_lab/envs/dreame/datasets/motion_amp_expert/z1_omni_run_seed3_idleboost/walk_back_002_mirror.txt
+amp_num_preload_transitions: 200000
+amp_task_reward_lerp: 0.5
+amp_discr_hidden_dims:
+- 1024
+- 512
+- 256
+min_normalized_std:
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05
+- 0.05

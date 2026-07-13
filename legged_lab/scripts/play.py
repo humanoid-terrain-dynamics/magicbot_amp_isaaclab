@@ -125,8 +125,8 @@ parser.add_argument(
     "--terrain",
     type=str,
     default="plane",
-    choices=("train", "plane", "gravel", "rough"),
-    help="Play terrain: plane (default), train=use task cfg, gravel, or rough.",
+    choices=("train", "plane", "gravel", "rough", "slope15_up", "slope15_down"),
+    help="Play terrain: plane (default), train=use task cfg, gravel, rough, slope15_up, or slope15_down.",
 )
 parser.add_argument(
     "--terrain-rows",
@@ -198,6 +198,9 @@ from isaaclab_tasks.utils import get_checkpoint_path
 from legged_lab.envs import *  # noqa:F401, F403
 from legged_lab.mdp.rewards import compute_feet_y_distance_parts, compute_touchdown_downward_speed_parts
 from legged_lab.utils.cli_args import update_rsl_rl_cfg
+import isaaclab.terrains as terrain_gen
+from isaaclab.terrains.terrain_generator_cfg import TerrainGeneratorCfg
+
 from legged_lab.terrains import GRAVEL_TERRAINS_CFG, ROUGH_TERRAINS_CFG
 
 if args_cli.extra_task_register:
@@ -207,6 +210,41 @@ _TERRAIN_PRESETS = {
     "gravel": GRAVEL_TERRAINS_CFG,
     "rough": ROUGH_TERRAINS_CFG,
 }
+
+_DEG_15_RAD = 15.0 * np.pi / 180.0
+_SLOPE15_COMMON = dict(
+    curriculum=False,
+    size=(48.0, 8.0),
+    border_width=5.0,
+    num_rows=1,
+    num_cols=8,
+    horizontal_scale=0.1,
+    vertical_scale=0.005,
+    slope_threshold=0.75,
+    use_cache=False,
+)
+_TERRAIN_PRESETS["slope15_up"] = TerrainGeneratorCfg(
+    **_SLOPE15_COMMON,
+    sub_terrains={
+        "slope15_up": terrain_gen.HfPyramidSlopedTerrainCfg(
+            proportion=1.0,
+            slope_range=(_DEG_15_RAD, _DEG_15_RAD),
+            platform_width=2.0,
+            border_width=0.25,
+        )
+    },
+)
+_TERRAIN_PRESETS["slope15_down"] = TerrainGeneratorCfg(
+    **_SLOPE15_COMMON,
+    sub_terrains={
+        "slope15_down": terrain_gen.HfInvertedPyramidSlopedTerrainCfg(
+            proportion=1.0,
+            slope_range=(_DEG_15_RAD, _DEG_15_RAD),
+            platform_width=2.0,
+            border_width=0.25,
+        )
+    },
+)
 
 _PLOT_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plot_joint_tn_from_csv.py")
 _PELVIS_RP_PLOT_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plot_pelvis_rp_from_csv.py")

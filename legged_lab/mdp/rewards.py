@@ -247,6 +247,41 @@ def upright_exp(
     return torch.exp(-tilt / std**2)
 
 
+def com_over_feet_exp(
+    env: BaseEnv | DreameEnv,
+    std: float = 0.12,
+    foot_offset_x: float = 0.06,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot", body_names=["left_ankle_pitch_link", "right_ankle_pitch_link"]),
+) -> torch.Tensor:
+    """Positive reward for keeping the CoM (root/pelvis horizontal position) over the foot
+    support center -- the horizontal-balance signal.
+
+    The support center is the mean of the two ankle positions pushed forward by
+    ``foot_offset_x`` along the base heading to approximate mid-sole: the ankle joint sits
+    behind mid-foot (XS: sole center ~6 cm forward of the ankle), so using the ankle point
+    directly would bias the policy to lean backward. Returns
+    ``exp(-||root_xy - foot_center_xy||^2 / std^2)``: ~1 when the pelvis is over the feet,
+    decaying as the CoM drifts off the support polygon.
+
+    Complements ``upright_exp`` (orientation) and ``root_height_below_threshold_l2``
+    (vertical): a heavy humanoid can be upright and tall yet already tipping, because its CoM
+    has moved off the support. ``std`` ~ foot half-length (0.12 m). Distances are in the world
+    frame, which is yaw-invariant in magnitude (a pure horizontal distance), so no body-frame
+    rotation of the error is needed -- only the heading is used to place the forward offset.
+    """
+    asset: Articulation = env.scene[asset_cfg.name]
+    root_xy = asset.data.root_pos_w[:, :2]
+    ankle_xy = asset.data.body_pos_w[:, asset_cfg.body_ids, :2].mean(dim=1)  # (N, 2)
+    # Base forward direction in world frame, from the yaw-only quaternion.
+    yaw_q = math_utils.yaw_quat(asset.data.root_quat_w)
+    fwd_unit = torch.tensor([1.0, 0.0, 0.0], device=yaw_q.device, dtype=yaw_q.dtype)
+    fwd_unit = fwd_unit.repeat(yaw_q.shape[0], 1)
+    forward_w = math_utils.quat_apply(yaw_q, fwd_unit)[:, :2]  # (N, 2)
+    foot_center = ankle_xy + foot_offset_x * forward_w
+    err = torch.sum(torch.square(root_xy - foot_center), dim=1)
+    return torch.exp(-err / std**2)
+
+
 def root_height_below_threshold_l2(
     env: BaseEnv | DreameEnv,
     min_height: float = 0.68,

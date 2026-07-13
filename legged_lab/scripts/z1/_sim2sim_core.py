@@ -41,6 +41,7 @@ import argparse
 import json
 import os
 import re
+import struct
 import sys
 import time
 from dataclasses import dataclass, field
@@ -389,6 +390,9 @@ class MujocoAmpRunner:
         self.terrain_level = terrain_level
         self.terrain_mesh = terrain_mesh
         self.terrain_assets = terrain_assets
+        self._terrain_data = None
+        self._terrain_hfd_path = None
+        self._last_clearance_report_step = None
 
         self.policy, in_dim, out_dim, self.policy_kind = load_policy(policy_path)
         self.num_action, self.frame_dim = infer_contract(in_dim, out_dim, cfg.history)
@@ -418,6 +422,7 @@ class MujocoAmpRunner:
         self.data.qpos[0:3] = self.spawn_pos
         self.data.qpos[3:7] = (1.0, 0.0, 0.0, 0.0)
         mujoco.mj_forward(self.model, self.data)
+        self._report_terrain_clearance()
         self._heading_yaw0 = self._base_yaw()
 
     # ----- terrain loading ----- #
@@ -432,6 +437,45 @@ class MujocoAmpRunner:
             if c.is_dir():
                 return c
         return cands[0]
+
+    @staticmethod
+    def _sample_hfield_height(hfd_path: Path, data: dict, x: float, y: float) -> float:
+        """Return MuJoCo-world hfield surface z at (x, y) for assets from export_terrain.py."""
+        with hfd_path.open("rb") as f:
+            nrow_file, ncol_file = struct.unpack("<ii", f.read(8))
+            height = np.frombuffer(f.read(), dtype=np.float32)
+
+        nrow = int(data["hfield_nrow"])
+        ncol = int(data["hfield_ncol"])
+        if (nrow_file, ncol_file) != (nrow, ncol):
+            raise ValueError(
+                f"hfield shape mismatch: file has {(nrow_file, ncol_file)}, metadata has {(nrow, ncol)}"
+            )
+        if height.size != nrow * ncol:
+            raise ValueError(f"hfield data size mismatch: got {height.size}, expected {nrow * ncol}")
+        height = height.reshape(nrow, ncol)
+
+        hx, hy, hmax, _ = [float(v) for v in data["hfield_size"]]
+        gx, gy, gz = [float(v) for v in data.get("hfield_geom_pos", [0.0, 0.0, 0.0])]
+
+        col = (x - (gx - hx)) / (2.0 * hx) * (ncol - 1)
+        row = (y - (gy - hy)) / (2.0 * hy) * (nrow - 1)
+        col = float(np.clip(col, 0.0, ncol - 1))
+        row = float(np.clip(row, 0.0, nrow - 1))
+
+        c0 = int(np.floor(col))
+        r0 = int(np.floor(row))
+        c1 = min(c0 + 1, ncol - 1)
+        r1 = min(r0 + 1, nrow - 1)
+        dc = col - c0
+        dr = row - r0
+        h00 = float(height[r0, c0])
+        h01 = float(height[r0, c1])
+        h10 = float(height[r1, c0])
+        h11 = float(height[r1, c1])
+        h0 = (1.0 - dc) * h00 + dc * h01
+        h1 = (1.0 - dc) * h10 + dc * h11
+        return gz + ((1.0 - dr) * h0 + dr * h1) * hmax
 
     def _load_gravel_terrain(self) -> Tuple[Path, np.ndarray]:
         """Inject the gravel heightfield (``.hfd``) as a MuJoCo ``<geom type="hfield">``, remove
@@ -460,6 +504,8 @@ class MujocoAmpRunner:
                     else d / data["hfield_hfd"])
         if not hfd_path.is_file():
             raise FileNotFoundError(f"gravel heightfield .hfd not found: {hfd_path}")
+        self._terrain_data = data
+        self._terrain_hfd_path = hfd_path
         nrow = int(data["hfield_nrow"])
         ncol = int(data["hfield_ncol"])
         sz = data["hfield_size"]  # [hx, hy, hmax, res]
@@ -490,10 +536,17 @@ class MujocoAmpRunner:
         tmp_xml = Path(self.model_path).with_name("_sim2sim_gravel.xml")
         tmp_xml.write_text(xml_text, encoding="utf-8")
         o = levels[key]
-        spawn = np.array([o["x"], o["y"], o["z"] + self.cfg.base_z], dtype=np.float64)
+        terrain_z = self._sample_hfield_height(hfd_path, data, float(o["x"]), float(o["y"]))
+        spawn = np.array([o["x"], o["y"], terrain_z + self.cfg.base_z], dtype=np.float64)
         print(f"[sim2sim] terrain=gravel level={self.terrain_level} | hfield {nrow}x{ncol} "
-              f"| spawn=({o['x']:.2f}, {o['y']:.2f}, {o['z']:.3f})")
+              f"| spawn=({o['x']:.2f}, {o['y']:.2f}, {terrain_z:.3f}) "
+              f"| origin_z={o['z']:.3f}")
         return tmp_xml, spawn
+
+    def _terrain_height_at(self, x: float, y: float) -> float:
+        if self._terrain_data is None or self._terrain_hfd_path is None:
+            return 0.0
+        return self._sample_hfield_height(self._terrain_hfd_path, self._terrain_data, x, y)
 
     def _load_model_with_terrain(self) -> Tuple["mujoco.MjModel", np.ndarray]:
         """Load the robot MJCF; for gravel, swap the flat floor for the exported gravel mesh set.
@@ -540,6 +593,7 @@ class MujocoAmpRunner:
         self.data.qpos[0:3] = self.spawn_pos
         self.data.qpos[3:7] = (1.0, 0.0, 0.0, 0.0)  # upright orientation (wxyz)
         mujoco.mj_forward(self.model, self.data)
+        self._report_terrain_clearance()
 
     def _is_fallen(self) -> bool:
         """Fall detection: pelvis below 60% of base height, or non-finite state."""
@@ -684,6 +738,50 @@ class MujocoAmpRunner:
         if self.model.nq < 7:
             return 0.0
         return _quat_yaw(np.array(self.data.qpos[3:7], dtype=np.float64))
+
+    def _foot_box_clearances(self) -> list[tuple[str, float]]:
+        """Return min foot collision-box corner clearance over the gravel heightfield."""
+        if self.terrain != "gravel":
+            return []
+        foot_bodies = {"left_ankle_roll_link", "right_ankle_roll_link"}
+        clearances: list[tuple[str, float]] = []
+        for gid in range(self.model.ngeom):
+            if self.model.geom_type[gid] != mujoco.mjtGeom.mjGEOM_BOX:
+                continue
+            body_name = mujoco.mj_id2name(
+                self.model, mujoco.mjtObj.mjOBJ_BODY, int(self.model.geom_bodyid[gid])
+            )
+            if body_name not in foot_bodies:
+                continue
+            if int(self.model.geom_contype[gid]) == 0 and int(self.model.geom_conaffinity[gid]) == 0:
+                continue
+            center = np.array(self.data.geom_xpos[gid], dtype=np.float64)
+            mat = np.array(self.data.geom_xmat[gid], dtype=np.float64).reshape(3, 3)
+            size = np.array(self.model.geom_size[gid], dtype=np.float64)
+            min_clearance = float("inf")
+            for sx in (-1.0, 1.0):
+                for sy in (-1.0, 1.0):
+                    for sz in (-1.0, 1.0):
+                        corner = center + mat @ (size * np.array([sx, sy, sz], dtype=np.float64))
+                        terrain_z = self._terrain_height_at(float(corner[0]), float(corner[1]))
+                        min_clearance = min(min_clearance, float(corner[2] - terrain_z))
+            clearances.append((body_name, min_clearance))
+        return clearances
+
+    def _report_terrain_clearance(self) -> None:
+        if self.terrain != "gravel":
+            return
+        if self._last_clearance_report_step == self.episode_step:
+            return
+        self._last_clearance_report_step = self.episode_step
+        clearances = self._foot_box_clearances()
+        if not clearances:
+            print("[sim2sim] terrain clearance: no foot collision boxes found")
+            return
+        min_clearance = min(value for _, value in clearances)
+        status = "OK" if min_clearance >= -1e-3 else "SINKING"
+        msg = ", ".join(f"{name}={value:+.3f}m" for name, value in clearances)
+        print(f"[sim2sim] terrain clearance {status}: {msg}")
 
     def _heading_error(self) -> float:
         return _wrap_pi(self._base_yaw() - self._heading_yaw0)

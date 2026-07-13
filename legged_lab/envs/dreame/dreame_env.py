@@ -569,6 +569,8 @@ class DreameEnv(VecEnv):
         self.avg_feet_speed_per_step[env_ids] = 0.0
 
         self.extras["log"] = dict()
+        if getattr(self.cfg, "enable_reset_cause_logging", False) and hasattr(self, "_last_reset_cause_log"):
+            self.extras["log"].update(self._last_reset_cause_log)
         self._update_command_curriculum(env_ids)
         if self.cfg.scene.terrain_generator is not None:
             if self.cfg.scene.terrain_generator.curriculum:
@@ -851,6 +853,7 @@ class DreameEnv(VecEnv):
         bad_orientation = tilt >= _tilt_threshold
         cmd_bad_tracking = self._check_command_tracking_failure()
         reset_buf = contact_termination | bad_orientation | cmd_bad_tracking
+        fallen_by_height = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
 
         # Optional: terminate when base height drops below threshold (fall/collapse).
         if getattr(self.cfg, "enable_base_height_termination", False):
@@ -859,6 +862,31 @@ class DreameEnv(VecEnv):
             reset_buf |= fallen_by_height
 
         reset_buf |= time_out_buf
+        if getattr(self.cfg, "enable_reset_cause_logging", False):
+            reset_count = torch.clamp(reset_buf.float().sum(), min=1.0)
+            reset_mask = reset_buf.float()
+            self._last_reset_cause_log = {
+                "ResetCause/contact_all": float(contact_termination.float().mean().item()),
+                "ResetCause/tilt_all": float(bad_orientation.float().mean().item()),
+                "ResetCause/cmd_tracking_all": float(cmd_bad_tracking.float().mean().item()),
+                "ResetCause/base_height_all": float(fallen_by_height.float().mean().item()),
+                "ResetCause/time_out_all": float(time_out_buf.float().mean().item()),
+                "ResetCause/contact_of_resets": float(
+                    (contact_termination.float() * reset_mask).sum().div(reset_count).item()
+                ),
+                "ResetCause/tilt_of_resets": float(
+                    (bad_orientation.float() * reset_mask).sum().div(reset_count).item()
+                ),
+                "ResetCause/cmd_tracking_of_resets": float(
+                    (cmd_bad_tracking.float() * reset_mask).sum().div(reset_count).item()
+                ),
+                "ResetCause/base_height_of_resets": float(
+                    (fallen_by_height.float() * reset_mask).sum().div(reset_count).item()
+                ),
+                "ResetCause/time_out_of_resets": float(
+                    (time_out_buf.float() * reset_mask).sum().div(reset_count).item()
+                ),
+            }
         return reset_buf, time_out_buf
 
     def _check_command_tracking_failure(self) -> torch.Tensor:
