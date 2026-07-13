@@ -42,6 +42,10 @@ At runtime, Z1 sim2sim samples the actual `.hfd` surface at the selected level o
 Each gravel launch also prints a foot-box clearance check against the same heightfield. A healthy
 launch prints `terrain clearance OK`; `SINKING` means at least one foot collision box starts below
 the sampled MuJoCo surface and the terrain/export path should be checked before evaluating behavior.
+For debugging only, `--terrain-level` values above the exported range `0..9` are treated as synthetic:
+the spawn/view is aligned to the known-good level 5 location, while the vertical hfield scale is
+multiplied by `requested_level / 9`. This is only for stress-testing height; it is not an IsaacLab
+curriculum row.
 
 > **Why a heightfield, not a mesh?** MuJoCo's box-vs-mesh contact yields single-point contacts
 > that the policy cannot balance on (the robot falls even on a flat mesh). A heightfield gives a

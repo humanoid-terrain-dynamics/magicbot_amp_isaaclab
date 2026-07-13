@@ -497,8 +497,21 @@ class MujocoAmpRunner:
         data = json.loads(j.read_text())
         levels = data.get("levels", {})
         key = str(self.terrain_level)
+        synthetic_note = ""
         if key not in levels:
-            raise ValueError(f"--terrain-level {self.terrain_level} not in {sorted(int(k) for k in levels)}")
+            level_ids = sorted(int(k) for k in levels)
+            max_level = max(level_ids)
+            if self.terrain_level <= max_level or max_level <= 0:
+                raise ValueError(f"--terrain-level {self.terrain_level} not in {level_ids}")
+
+            # Test-only extrapolation: align synthetic levels with the known-good level 5 view/spawn,
+            # and only scale the heightfield vertically. This keeps interactive camera controls sane.
+            scale = float(self.terrain_level) / float(max_level)
+            data = dict(data)
+            data["hfield_size"] = list(data["hfield_size"])
+            data["hfield_size"][2] = float(data["hfield_size"][2]) * scale
+            key = "5" if "5" in levels else str(max_level)
+            synthetic_note = f" | synthetic_level={self.terrain_level} aligned_to={key} height_scale={scale:.3f}"
 
         hfd_path = (Path(self.terrain_mesh) if (self.terrain_mesh and Path(self.terrain_mesh).is_file())
                     else d / data["hfield_hfd"])
@@ -533,14 +546,14 @@ class MujocoAmpRunner:
             raise RuntimeError("robot MJCF has no <worldbody>")
         xml_text = xml_text.replace("<worldbody>", "<worldbody>\n" + geom, 1)
 
+        o = levels[key]
         tmp_xml = Path(self.model_path).with_name("_sim2sim_gravel.xml")
         tmp_xml.write_text(xml_text, encoding="utf-8")
-        o = levels[key]
         terrain_z = self._sample_hfield_height(hfd_path, data, float(o["x"]), float(o["y"]))
         spawn = np.array([o["x"], o["y"], terrain_z + self.cfg.base_z], dtype=np.float64)
         print(f"[sim2sim] terrain=gravel level={self.terrain_level} | hfield {nrow}x{ncol} "
               f"| spawn=({o['x']:.2f}, {o['y']:.2f}, {terrain_z:.3f}) "
-              f"| origin_z={o['z']:.3f}")
+              f"| origin_z={o['z']:.3f}{synthetic_note}")
         return tmp_xml, spawn
 
     def _terrain_height_at(self, x: float, y: float) -> float:
