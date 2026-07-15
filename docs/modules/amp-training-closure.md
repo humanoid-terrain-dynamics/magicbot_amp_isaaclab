@@ -1,27 +1,35 @@
 # AMP 训练闭包
 
-## Plain model
+一次 AMP 训练需要三类内容同时对齐：
 
-迁移 Z1/Z2 训练时，最容易漏掉的不是 `train.py`，而是 AMP 闭包。一次训练需要三类东西同时对齐：机器人资产给 IsaacLab 创建 articulation，task cfg 决定 observation/reward/command，`rsl_rl` 的 AMP runner 读取 expert motion 并训练 discriminator。三者任何一个顺序或维度错了，环境可能能启动，但 checkpoint 无法复现原来的行为。
+- 机器人资产：给 IsaacLab 创建 articulation。
+- task/env cfg：决定 observation、reward、command、terrain、domain randomization。
+- `rsl_rl` AMP runner：读取 expert motion，训练 discriminator，并把 AMP style reward 混入 task reward。
 
-## Code model
+## 当前路径
 
-源码里这个闭包从 `runner_class_name = "AmpOnPolicyRunner"` 开始。Z1 transfer 在 `walk_z1_transfer_cfg.py` 指向 `motion_amp_expert/z1_transfer/`，Z2 在 `z2_walk_cfg.py` 指向 `motion_amp_expert/z2/`。`DreameEnv.get_amp_obs_for_expert_trans()` 生成 policy motion 与 expert motion 都要使用的 AMP observation。`rsl_rl/rsl_rl/runners/amp_on_policy_runner.py` 再创建 `AMPLoader`、`Discriminator` 和 `Normalizer`。
+Z1 omni baseline：
 
-迁移时不要把 `rsl_rl` 换成未修改的上游包。当前 checkpoint 里包含 `discriminator_state_dict` 和 `amp_normalizer`，本地读取也确认了这些字段存在。
-
-最小检查方式是直接确认 checkpoint 字段：
-
-```python
-import torch
-
-ckpt = torch.load("model_8300_best_so_far_20260708_manual.pt", map_location="cpu", weights_only=False)
-print(ckpt.keys())
-# dict_keys(['model_state_dict', 'optimizer_state_dict', 'discriminator_state_dict', 'amp_normalizer', 'iter', 'infos'])
+```text
+walk_z1_omni_run_cfg.py
+  -> amp_motion_files = datasets/motion_amp_expert/z1_omni_run_seed1/*.txt
+  -> runner_class_name = "AmpOnPolicyRunner"
 ```
 
-## Read next
+Z1 seeds：
 
-训练时这个闭包怎样被调用，读 [一次训练 walkthrough](../walkthroughs/one-real-run.md)。精确复制哪些路径，查 [迁移清单](../references/migration-checklist.md)。
+```text
+seed003_omni_idle20_prior23
+  -> datasets/motion_amp_expert/z1_omni_run_seed3_idleboost/*.txt
+```
 
-证据状态：除特别标注外，本页基于当前源码和本地 checkpoint 字段检查确认。
+Z2 / XS：
+
+```text
+z2_walk_cfg.py -> datasets/motion_amp_expert/z2/*.txt
+xs_run_cfg.py -> datasets/motion_amp_expert/xs_run/*.txt
+```
+
+`DreameEnv.get_amp_obs_for_expert_trans()` 生成 policy motion 与 expert motion 都要使用的 AMP observation。`rsl_rl/rsl_rl/runners/amp_on_policy_runner.py` 再创建 `AMPLoader`、`Discriminator` 和 `Normalizer`。
+
+不要把 vendored `rsl_rl` 换成未修改的上游包；当前 checkpoint 依赖这里的 AMP runner、discriminator 和 AMP normalizer 字段。

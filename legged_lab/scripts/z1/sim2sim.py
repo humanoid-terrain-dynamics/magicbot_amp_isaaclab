@@ -2,12 +2,6 @@
 # All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""MagicBot Z1 (23-DoF) AMP policy sim2sim entry.
-
-Examples:
-    python legged_lab/scripts/z1/sim2sim.py --smoke 100 --headless
-    python legged_lab/scripts/z1/sim2sim.py --policy checkpoints/walk_z1_transfer_vx6/model_3200.pt --command 1.0 0 0
-"""
 
 from __future__ import annotations
 
@@ -22,7 +16,7 @@ for path in (str(REPO_ROOT), os.path.dirname(os.path.realpath(__file__))):
 
 from _sim2sim_core import run_entry  # noqa: E402
 
-DEFAULT_Z1_POLICY_DIR = REPO_ROOT / "checkpoints" / "walk_z1_transfer_vx6"
+DEFAULT_Z1_POLICY_DIR = REPO_ROOT / "checkpoints" / "walk_z1_omni_run_seed003_idle20_prior23"
 
 
 def main() -> None:

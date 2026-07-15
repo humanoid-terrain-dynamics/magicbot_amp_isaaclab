@@ -20,8 +20,6 @@ from legged_lab.envs.dreame.seeds.seed003_omni_idle20_prior23.z1_omni_idle20_pri
     Seed003Z1OmniIdle20Prior23EnvCfg,
 )
 from legged_lab.envs.dreame.walk_z1_omni_run_cfg import (
-    DreameZ1OmniRunAgentCfg,
-    DreameZ1OmniRunFlatEnvCfg,
     DreameZ1OmniRunRewardCfg,
 )
 from legged_lab.terrains import GRAVEL_TERRAINS_CFG
@@ -68,7 +66,7 @@ class Seed004Z1OmniGravelRewardCfg(DreameZ1OmniRunRewardCfg):
 
 @configclass
 class Seed004Z1OmniGravelEnvCfg(Seed003Z1OmniIdle20Prior23EnvCfg):
-    scene = copy.deepcopy(DreameZ1OmniRunFlatEnvCfg().scene)
+    scene = copy.deepcopy(Seed003Z1OmniIdle20Prior23EnvCfg().scene)
     scene.num_envs = 4096
     scene.terrain_type = "generator"
     scene.terrain_generator = copy.deepcopy(GRAVEL_TERRAINS_CFG)
@@ -90,7 +88,7 @@ class Seed004Z1OmniGravelAgentCfg(Seed003Z1OmniIdle20Prior23AgentCfg):
     neptune_project = "walk_z1_omni_run_seed004_omni_gravel"
     wandb_project = "walk_z1_omni_run_seed004_omni_gravel"
     num_steps_per_env = 16
-    algorithm = copy.deepcopy(DreameZ1OmniRunAgentCfg().algorithm)
+    algorithm = copy.deepcopy(Seed003Z1OmniIdle20Prior23AgentCfg().algorithm)
     algorithm.num_learning_epochs = 3
     algorithm.num_mini_batches = 4
     amp_reward_coef = 0.8

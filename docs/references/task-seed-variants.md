@@ -9,8 +9,6 @@ This repo has two kinds of training tasks:
 
 | task name | category | default registered | source config | experiment/log dir | purpose |
 | --- | --- | --- | --- | --- | --- |
-| `walk_z1_transfer` | baseline | yes | `legged_lab/envs/dreame/walk_z1_transfer_cfg.py` | `logs/walk_z1_transfer/` | Z1 transfer walk/run task, forward curriculum target `vx_final=3.5`. |
-| `walk_z1_transfer_vx6` | baseline | yes | `legged_lab/envs/dreame/walk_z1_transfer_vx6_cfg.py` | `logs/walk_z1_transfer_vx6/` | Z1 transfer high-speed variant, forward curriculum target `vx_final=6.0`. |
 | `z2_walk` | baseline | yes | `legged_lab/envs/dreame/z2_walk_cfg.py` | `logs/z2_walk/` | Z2 31-DoF walk task. |
 | `walk_z1_omni_run` | baseline | yes | `legged_lab/envs/dreame/walk_z1_omni_run_cfg.py` | `logs/walk_z1_omni_run/` | Z1 omni-run task with bidirectional `vx`, lateral `vy`, and yaw-rate commands. |
 | `xs_run` | baseline | yes | `legged_lab/envs/dreame/xs_run_cfg.py` | `logs/xs_run/` | XS 15-DoF high-speed run task with non-contact terrain collisions filtered pre-sim. |
@@ -62,7 +60,7 @@ The detailed seed003-vs-seed004 reward/termination comparison and A100 training 
 
 ## Seed005 Behavior
 
-`walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err` isolates a stronger velocity-error penalty experiment on top of seed004. Terrain, command ranges, idle prior, stand-still drift penalties, AMP settings, PPO defaults, and command-tracking termination thresholds stay the same as seed004. Only the command-error reward curriculum targets change:
+`walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err` is implemented as a direct child of seed003. It explicitly repeats the gravel terrain, command ranges, idle prior, stand-still drift penalties, AMP settings, PPO defaults, and command-tracking termination thresholds, then changes the command-error reward curriculum targets:
 
 | term | seed004 target | seed005 target |
 | --- | ---: | ---: |
@@ -72,7 +70,7 @@ The detailed seed003-vs-seed004 reward/termination comparison and A100 training 
 
 ## Seed008 Behavior
 
-`walk_z1_omni_run_seed008_z1_omni_gravel_lateral_prior` keeps seed005's gravel terrain, fast PPO defaults, stronger x/y/yaw command-error curriculum, and seed003 idle boost, then adds a small lateral-prior dataset:
+`walk_z1_omni_run_seed008_z1_omni_gravel_lateral_prior` is implemented as a direct child of seed003. It explicitly repeats the gravel terrain, fast PPO defaults, stronger x/y/yaw command-error curriculum, and seed003 idle boost, then adds a small lateral-prior dataset:
 
 | source BVH | frame window | retargeted txt |
 | --- | ---: | --- |

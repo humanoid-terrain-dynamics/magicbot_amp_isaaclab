@@ -15,11 +15,7 @@ from isaaclab.utils import configclass
 
 import legged_lab.mdp as mdp
 from legged_lab.envs.base.base_config import CommandRangesCfg, CommandsCfg
-from legged_lab.envs.dreame.walk_cfg import LiteRewardCfg
-from legged_lab.envs.dreame.walk_z1_transfer_cfg import (
-    DreameZ1TransferWalkAgentCfg,
-    DreameZ1TransferWalkFlatEnvCfg,
-)
+from legged_lab.envs.dreame.walk_cfg import DreameWalkAgentCfg, DreameWalkFlatEnvCfg, LiteRewardCfg
 
 _DREAME_PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 _Z1_OMNI_RUN_AMP_DIR = os.path.join(_DREAME_PKG_DIR, "datasets", "motion_amp_expert", "z1_omni_run_seed1")
@@ -80,7 +76,7 @@ class DreameZ1OmniRunRewardCfg(LiteRewardCfg):
 
 
 @configclass
-class DreameZ1OmniRunFlatEnvCfg(DreameZ1TransferWalkFlatEnvCfg):
+class DreameZ1OmniRunFlatEnvCfg(DreameWalkFlatEnvCfg):
     amp_motion_files_display = [os.path.join(_Z1_OMNI_RUN_VIZ_DIR, name) for name in _OMNI_RUN_SEED1_CLIPS]
     reward = DreameZ1OmniRunRewardCfg()
     enable_cmd_tracking_termination: bool = True
@@ -124,7 +120,7 @@ class DreameZ1OmniRunFlatEnvCfg(DreameZ1TransferWalkFlatEnvCfg):
 
 
 @configclass
-class DreameZ1OmniRunAgentCfg(DreameZ1TransferWalkAgentCfg):
+class DreameZ1OmniRunAgentCfg(DreameWalkAgentCfg):
     experiment_name = "walk_z1_omni_run"
     neptune_project = "walk_z1_omni_run"
     wandb_project = "walk_z1_omni_run"

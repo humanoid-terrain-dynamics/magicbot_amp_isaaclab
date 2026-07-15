@@ -193,12 +193,12 @@ rb/rl 都起来后，用**手柄控制器**切换机器人的 FSM 状态。本�
 
 ```bash
 python legged_lab/scripts/play.py \
-    --task=walk_z1_transfer \
+    --task=walk_z1_omni_run \
     --num_envs=1 --headless --device cuda:0 \
     --load_run <你的run目录名> --checkpoint model_XXXX.pt
 ```
 
-跑完产物在 `logs/walk_z1_transfer/<run>/exported/policy.onnx`。
+跑完产物在 `logs/walk_z1_omni_run/<run>/exported/policy.onnx`。
 
 可选 seed 变体要先注册再导出。例如 `walk_z1_omni_run_seed003_idle20_prior23` 的模型需要加：
 
@@ -218,7 +218,7 @@ python legged_lab/scripts/play.py \
 flowchart TB
     subgraph REPO["① 本仓库 — 训练 + 导出"]
         CKPT["model_XXXX.pt<br/>训练 checkpoint<br/>actor+critic+优化器+判别器+normalizer"]
-        PLAY["play.py<br/>--task walk_z1_transfer<br/>--load_run &lt;run&gt; --checkpoint model_XXXX.pt"]
+        PLAY["play.py<br/>--task walk_z1_omni_run<br/>--load_run &lt;run&gt; --checkpoint model_XXXX.pt"]
         ONNX["exported/policy.onnx<br/>导出的 actor policy<br/>（同时导出 policy.pt JIT）"]
         CKPT --> PLAY --> ONNX
     end

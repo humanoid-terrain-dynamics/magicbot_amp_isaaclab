@@ -814,8 +814,6 @@ def latest_checkpoint(search_dir: Path, pattern: str = "*.pt") -> Optional[str]:
 
 COMMAND_PROFILES = {
     "unbounded": None,
-    "z1_transfer": ((0.0, 3.5), (-0.1, 0.1), (-0.2, 0.2)),
-    "z1_vx6": ((0.0, 6.0), (-0.1, 0.1), (-0.2, 0.2)),
     "z2_walk": ((-1.0, 2.5), (-0.7, 0.7), (-1.0, 1.0)),
 }
 

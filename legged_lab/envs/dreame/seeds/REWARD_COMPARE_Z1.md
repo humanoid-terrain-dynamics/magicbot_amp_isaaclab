@@ -51,5 +51,5 @@
 | PPO | base | s16 / e3 / mb4 | 继承 seed004 |
 
 **要点**：
-- idle20（`rel_standing_envs=0.20`）三个 seed 都有 —— 这就是三条线零命令都能站住、而 transfer 线（无 idle）站不住的根因。
+- idle20（`rel_standing_envs=0.20`）三个 seed 都有，这是三条线零命令都能站住的关键设置。
 - gravel 的 `height_scan` **只进 critic（特权观测），不进 actor**（见 `dreame_env.py:478` docstring + `:531-533`）。所以 sim2sim 只跑 actor + flat 地面时，看不到地形效果，也不存在 actor 观测失配。

@@ -36,10 +36,6 @@ wandb/
 !/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/best_so_far_model_35700.pt
 !/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/env.yaml
 !/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/agent.yaml
-!/checkpoints/walk_z1_transfer/
-!/checkpoints/walk_z1_transfer/README.md
-!/checkpoints/walk_z1_transfer/source_manifest.txt
-!/checkpoints/walk_z1_transfer/best_so_far_model_19100.pt
 !/checkpoints/z2_walk/
 !/checkpoints/z2_walk/README.md
 !/checkpoints/z2_walk/source_manifest.txt

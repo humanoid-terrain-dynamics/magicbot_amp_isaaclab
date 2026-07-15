@@ -12,16 +12,15 @@
 This repository is the clean Z1/Z2/XS IsaacLab AMP training package. Keep exactly these
 tasks registered in `legged_lab/envs/__init__.py`:
 
-- `walk_z1_transfer`
-- `walk_z1_transfer_vx6`
 - `walk_z1_omni_run`
 - `z2_walk`
 - `xs_run`
 
 Experiment-specific reward/command variants go under `legged_lab/envs/dreame/seeds/` and
 are opt-in via `--extra_task_register=<seed>.register` — **not** in the baseline registry.
-Do not reintroduce unrelated historical tasks (`run`, `walk_with_sensor`, `run_with_sensor`,
-`z1_12dof_walk`), local logs, scratch renders, or ad hoc checkpoints from the old `AMP/`
+Do not reintroduce removed or unrelated historical Z1 forward-curriculum tasks,
+old sensor tasks (`run`, `walk_with_sensor`, `run_with_sensor`, `z1_12dof_walk`),
+local logs, scratch renders, or ad hoc checkpoints from the old `AMP/`
 workspace. The gitignored sim2real/deploy directories (`AAAtmp/`, `deploy/`,
 `biped_lcm_types/`, `humanoid_lcm_latest/`, `humanoid_x11/`, `lite_humanoid_controller/`,
 `magicbot-z1_sdk/`) are external SDKs / board tooling, not training code — do not wire them
@@ -60,8 +59,3 @@ Before answering architecture, onboarding, migration, or "how does this work" qu
 read the relevant `docs/` pages and inspect the current source behind the answer. If the
 guide is missing, stale, or wrong, update the smallest owning page in the same turn before
 answering.
-
-When code, config, data, scripts, tests, or behavior change, run an Understanding Sync
-check before finishing. Patch only guide pages that would otherwise mislead the next
-reader. Record meaningful guide updates in `docs/change-log.md` with verification and
-`Synced through <sha>` when git is available.

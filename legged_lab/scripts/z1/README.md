@@ -3,13 +3,13 @@
 Entry point:
 
 ```bash
-python legged_lab/scripts/z1/sim2sim.py --policy checkpoints/walk_z1_transfer_vx6/model_3200.pt --command 1.0 0 0
+python legged_lab/scripts/z1/sim2sim.py --policy checkpoints/walk_z1_omni_run_seed003_idle20_prior23/best_so_far_model_35700.pt --command 1.0 0 0
 ```
 
 Defaults:
 
-- Robot/task family: `walk_z1_transfer`, `walk_z1_transfer_vx6`
-- Checkpoint search dir: `checkpoints/walk_z1_transfer_vx6`
+- Robot/task family: `walk_z1_omni_run` and opt-in Z1 omni seeds
+- Checkpoint search dir: `checkpoints/walk_z1_omni_run_seed003_idle20_prior23`
 - MuJoCo XML: `legged_lab/assets/dreame_lite/dreame_z1/mjcf/MagicBotZ1_23dof_20260325.xml`
 
 ## Terrain And Heading Checks
@@ -17,7 +17,17 @@ Defaults:
 Flat MuJoCo smoke:
 
 ```bash
-python legged_lab/scripts/z1/sim2sim.py --policy checkpoints/walk_z1_transfer_vx6/model_3200.pt --smoke 200 --headless
+python legged_lab/scripts/z1/sim2sim.py --policy checkpoints/walk_z1_omni_run_seed003_idle20_prior23/best_so_far_model_35700.pt --smoke 200 --headless
+```
+
+Balance check without reset: start with a walking command, then switch the command to `0 0 0` after the selected
+sim time. This does not reset pose, velocity, action history, or gait phase.
+
+```bash
+python legged_lab/scripts/z1/sim2sim.py ^
+  --policy checkpoints/walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err/best_so_far_model_46600.pt ^
+  --command 2.0 0.0 0.0 ^
+  --zero-command-after 4.0
 ```
 
 Gravel sim2sim uses exported IsaacLab gravel heightfield assets and spawns the robot at the selected terrain
@@ -30,6 +40,21 @@ python legged_lab/scripts/z1/sim2sim.py ^
   --terrain gravel --terrain-level 5 ^
   --terrain-assets checkpoints/walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err/terrain
 ```
+
+If exported IsaacLab terrain assets are not available locally, generate MJLab-style omni-run gravel assets on demand:
+
+```bash
+python legged_lab/scripts/z1/sim2sim.py ^
+  --policy checkpoints/walk_z1_omni_run_seed003_idle20_prior23/best_so_far_model_35700.pt ^
+  --command 2.0 0.0 0.0 ^
+  --terrain gravel --terrain-level 5 ^
+  --generate-terrain
+```
+
+`--generate-terrain` writes `outputs/sim2sim_terrain/mjlab_gravel/gravel.hfd` and
+`outputs/sim2sim_terrain/mjlab_gravel/gravel_origins.json`. The preset mirrors the MJLab
+`OMNIRUN_GRAVEL_TERRAINS_CFG`: 10 difficulty rows, 8 m x 8 m cells, and column allocation by
+`random_rough=0.2`, `pyramid_slope_up=0.3`, `pyramid_slope_down=0.3`, `boxes=0.2`.
 
 For visualization-only straight-line checks on rough gravel, add a passive world-yaw anchor:
 

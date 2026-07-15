@@ -1,9 +1,0 @@
-﻿task=walk_z1_transfer
-selection=highest_mean_reward_checkpoint
-best_iter=19100
-best_mean_reward=162.64
-remote=/data/pan-hh/logs/walk_z1_transfer/2026-07-07_22-19-04/model_19100.pt
-remote_size=24489695
-local_file=best_so_far_model_19100.pt
-note=Selected by parsing training stdout log for highest 'Mean reward' at an exact saved checkpoint iteration; not latest checkpoint.
-previous_wrong_latest_removed=best_so_far_model_36800.pt

@@ -2,8 +2,6 @@
 
 This is the clean Z1/Z2/XS IsaacLab AMP training package extracted from the larger `AMP/` workspace. It keeps only the pieces needed to train and play the current IsaacLab tasks:
 
-- `walk_z1_transfer`
-- `walk_z1_transfer_vx6`
 - `walk_z1_omni_run`
 - `z2_walk`
 - `xs_run`
@@ -24,7 +22,6 @@ Do not replace the vendored `rsl_rl/` with upstream `rsl_rl`; this copy contains
 ## Train
 
 ```bash
-python legged_lab/scripts/train.py --task=walk_z1_transfer --headless --logger=tensorboard --num_envs=4096 --device cuda:0
 python legged_lab/scripts/train.py --task=walk_z1_omni_run --headless --logger=tensorboard --num_envs=4096 --device cuda:0
 python legged_lab/scripts/train.py --task=z2_walk --headless --logger=tensorboard --num_envs=64 --device cuda:0
 python legged_lab/scripts/train.py --task=xs_run --headless --logger=tensorboard --num_envs=4096 --device cuda:0
@@ -35,7 +32,7 @@ For a quick import/runtime smoke test, lower `--num_envs` to `8` and add `--max_
 ## Play And Export
 
 ```bash
-python legged_lab/scripts/play.py --task=walk_z1_transfer --num_envs=1 --headless --video --duration_s 12 --cmd_vx 3.5 --load_run <run> --checkpoint <model.pt>
+python legged_lab/scripts/play.py --task=walk_z1_omni_run --num_envs=1 --headless --video --duration_s 12 --cmd_vx 2.0 --cmd_vy 0.0 --cmd_wz 0.0 --load_run <run> --checkpoint <model.pt>
 ```
 
 `play.py` loads a checkpoint from `logs/<experiment>/<run>/`, disables training randomization, exports `policy.pt` and `policy.onnx`, and can record a video under the run's `exported/` directory.

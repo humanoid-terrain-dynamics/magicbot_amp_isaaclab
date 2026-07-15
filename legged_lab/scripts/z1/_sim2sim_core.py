@@ -32,7 +32,7 @@ Usage from a thin entry script (``sim2sim.py`` / ``sim2sim_z2.py``)::
     run(robot="z1", policy_path="...", model_path="...", duration=..., headless=..., smoke=...)
 
 CLI flags (when invoked directly): ``--robot``, ``--policy``, ``--model``, ``--duration``,
-``--headless``, ``--smoke N``, ``--command vx vy wz``.
+``--headless``, ``--smoke N``, ``--command vx vy wz``, ``--zero-command-after S``.
 """
 
 from __future__ import annotations
@@ -58,6 +58,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from legged_lab.scripts.play_video_recorder import _save_with_cv2, _save_with_imageio
+from legged_lab.scripts.z1._mjlab_terrain_assets import generate_mjlab_terrain_assets
 
 try:
     import mujoco_viewer
@@ -162,6 +163,7 @@ Z2_31DOF_POLICY_JOINTS: List[str] = [
 
 DEFAULT_Z1_XML = REPO_ROOT / "legged_lab" / "assets" / "dreame_lite" / "dreame_z1" / "mjcf" / "MagicBotZ1_23dof_20260325.xml"
 DEFAULT_Z2_XML = REPO_ROOT / "legged_lab" / "assets" / "dreame_lite" / "z2" / "mjcf" / "MagicBotZ2_hosted.xml"
+DEFAULT_GENERATED_TERRAIN_DIR = REPO_ROOT / "outputs" / "sim2sim_terrain" / "mjlab_gravel"
 
 
 # --------------------------------------------------------------------------- #
@@ -197,6 +199,13 @@ class RobotConfig:
     # wz); MuJoCo's solver applies the restraint from internal joint state. 0 = disabled.
     heading_k: float = 0.0   # yaw spring stiffness (N*m/rad)
     heading_d: float = 0.0   # yaw damper (N*m*s/rad)
+    # Local terrain generation used when exported IsaacLab assets are not present.
+    generate_terrain: bool = False
+    regenerate_terrain: bool = False
+    generated_terrain_dir: Optional[Path] = None
+    generated_terrain_num_cols: int = 4
+    generated_terrain_resolution: float = 0.1
+    generated_terrain_seed: int = 0
 
 
 def _z1_config() -> RobotConfig:
@@ -429,6 +438,8 @@ class MujocoAmpRunner:
     def _gravel_assets_dir(self) -> Path:
         if self.terrain_assets:
             return Path(self.terrain_assets)
+        if self.cfg.generate_terrain:
+            return Path(self.cfg.generated_terrain_dir or DEFAULT_GENERATED_TERRAIN_DIR)
         cands = [
             REPO_ROOT / "checkpoints" / "walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err" / "terrain",
             REPO_ROOT / "legged_lab" / "assets" / "terrains" / "gravel",
@@ -488,12 +499,20 @@ class MujocoAmpRunner:
         absolute path.
         """
         d = self._gravel_assets_dir()
+        if self.cfg.generate_terrain:
+            generate_mjlab_terrain_assets(
+                d,
+                num_cols=int(self.cfg.generated_terrain_num_cols),
+                resolution=float(self.cfg.generated_terrain_resolution),
+                seed=int(self.cfg.generated_terrain_seed),
+                overwrite=bool(self.cfg.regenerate_terrain),
+            )
         j = d / "gravel_origins.json"
         if not j.is_file():
             raise FileNotFoundError(
                 f"gravel_origins.json not found in {d}. Generate assets with:\n"
                 "  python legged_lab/scripts/export_terrain.py --headless --device cuda:4 "
-                "--out-dir <dir> --cfg gravel\nthen pass --terrain-assets <dir>.")
+                "--out-dir <dir> --cfg gravel\nor pass --generate-terrain to create local MJLab-style assets.")
         data = json.loads(j.read_text())
         levels = data.get("levels", {})
         key = str(self.terrain_level)
@@ -829,10 +848,12 @@ class MujocoAmpRunner:
     def run(self, duration: float, headless: bool, smoke_steps: int = 0,
             command: Optional[Sequence[float]] = None, headless_video: Optional[str] = None,
             video_fps: float = 50.0, video_width: int = 640, video_height: int = 368,
-            auto_reset: bool = False, keep_cmd_on_fall: bool = False) -> dict:
+            auto_reset: bool = False, keep_cmd_on_fall: bool = False,
+            zero_command_after: Optional[float] = None) -> dict:
         self.auto_reset = auto_reset
         self.keep_cmd_on_fall = keep_cmd_on_fall
         self._resets = 0
+        zero_command_triggered = False
         if command is not None:
             self.command_vel = np.array(command, dtype=np.float64)
             self._clamp_command()
@@ -852,6 +873,16 @@ class MujocoAmpRunner:
         min_z = float("inf")
         start_pos = self._base_position()
         while self.episode_step < max_steps:
+            sim_t = self.episode_step * self.dt_control
+            if (
+                zero_command_after is not None
+                and not zero_command_triggered
+                and sim_t >= float(zero_command_after)
+            ):
+                self.command_vel[:] = 0.0
+                self._clamp_command()
+                zero_command_triggered = True
+                print(f"\n[sim2sim] zero-command-after triggered at t={sim_t:.3f}s; cmd set to 0 0 0")
             if viewer is not None and self.paused:
                 if not viewer.is_running():
                     print("\n[sim2sim] viewer window closed - exiting.")
@@ -924,6 +955,9 @@ class MujocoAmpRunner:
             result["headless_video"] = headless_video
             result["video_frames"] = len(video_frames)
             result["video_fps"] = float(video_fps)
+        if zero_command_after is not None:
+            result["zero_command_after_s"] = float(zero_command_after)
+            result["zero_command_triggered"] = bool(zero_command_triggered)
         if smoke_steps > 0:
             result["pass"] = bool(finite)
         return result
@@ -1064,8 +1098,6 @@ def latest_checkpoint(search_dir: Path, pattern: str = "*.pt") -> Optional[str]:
 
 COMMAND_PROFILES = {
     "unbounded": None,
-    "z1_transfer": ((0.0, 3.5), (-0.1, 0.1), (-0.2, 0.2)),
-    "z1_vx6": ((0.0, 6.0), (-0.1, 0.1), (-0.2, 0.2)),
     "z2_walk": ((-1.0, 2.5), (-0.7, 0.7), (-1.0, 1.0)),
 }
 
@@ -1085,7 +1117,8 @@ def run(robot: str, policy_path: str, model_path: Optional[str] = None, duration
         auto_reset: bool = False, keep_cmd_on_fall: bool = False,
         terrain: str = "plane", terrain_level: int = 5,
         terrain_mesh: Optional[str] = None, terrain_assets: Optional[str] = None,
-        lock_heading: bool = False, heading_k: float = 0.0, heading_d: float = 0.0) -> dict:
+        lock_heading: bool = False, heading_k: float = 0.0, heading_d: float = 0.0,
+        zero_command_after: Optional[float] = None) -> dict:
     if robot not in ROBOTS:
         raise ValueError(f"unknown robot '{robot}'; choose from {list(ROBOTS)}")
     cfg = ROBOTS[robot]()
@@ -1107,6 +1140,7 @@ def run(robot: str, policy_path: str, model_path: Optional[str] = None, duration
         video_height=video_height,
         auto_reset=auto_reset,
         keep_cmd_on_fall=keep_cmd_on_fall,
+        zero_command_after=zero_command_after,
     )
 
 
@@ -1137,6 +1171,8 @@ def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
                         help="Auto-reset to the initial standing pose when the robot falls (pelvis < 60%% base_z).")
     parser.add_argument("--keep-cmd-on-fall", action="store_true",
                         help="With --auto-reset, keep the velocity command across a fall-reset (default: clear to 0 0 0).")
+    parser.add_argument("--zero-command-after", type=float, default=None, metavar="SECONDS",
+                        help="After SECONDS of sim time, set command to 0 0 0 without resetting the robot.")
     parser.add_argument("--terrain", choices=["plane", "gravel"], default="plane",
                         help="Ground to sim2sim on. 'plane' = the robot MJCF's flat floor (default); "
                              "'gravel' = swap the floor for the exported gravel mesh (needs --terrain-assets).")
@@ -1147,6 +1183,18 @@ def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
     parser.add_argument("--terrain-assets", default=None,
                         help="Dir containing gravel_terrain.stl + gravel_origins.json "
                              "(default: checkpoints/...seed005.../terrain or legged_lab/assets/terrains/gravel).")
+    parser.add_argument("--generate-terrain", action="store_true",
+                        help="Generate local MJLab-style gravel.hfd + gravel_origins.json if needed.")
+    parser.add_argument("--regenerate-terrain", action="store_true",
+                        help="With --generate-terrain, overwrite existing generated terrain assets.")
+    parser.add_argument("--generated-terrain-dir", default=None,
+                        help=f"Output dir for --generate-terrain (default: {DEFAULT_GENERATED_TERRAIN_DIR}).")
+    parser.add_argument("--generated-terrain-num-cols", type=int, default=4,
+                        help="Number of terrain columns for --generate-terrain. Default 4.")
+    parser.add_argument("--generated-terrain-resolution", type=float, default=0.1,
+                        help="Heightfield resolution in meters for --generate-terrain. Default 0.1.")
+    parser.add_argument("--generated-terrain-seed", type=int, default=0,
+                        help="RNG seed for --generate-terrain. Default 0.")
     parser.add_argument("--lock-heading", action="store_true",
                         help="Enable a sim-only passive yaw spring/damper to hold the initial world heading.")
     parser.add_argument("--heading-k", type=float, default=0.0,
@@ -1167,6 +1215,12 @@ def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
         cfg.gait_cycle = 0.5
     cfg.command_ranges = COMMAND_PROFILES[args.command_profile]
     configure_heading_anchor(cfg, lock_heading=args.lock_heading, heading_k=args.heading_k, heading_d=args.heading_d)
+    cfg.generate_terrain = bool(args.generate_terrain)
+    cfg.regenerate_terrain = bool(args.regenerate_terrain)
+    cfg.generated_terrain_dir = Path(args.generated_terrain_dir) if args.generated_terrain_dir else None
+    cfg.generated_terrain_num_cols = int(args.generated_terrain_num_cols)
+    cfg.generated_terrain_resolution = float(args.generated_terrain_resolution)
+    cfg.generated_terrain_seed = int(args.generated_terrain_seed)
     runner = MujocoAmpRunner(cfg, policy_path=policy, model_path=args.model,
                              terrain=args.terrain, terrain_level=args.terrain_level,
                              terrain_mesh=args.terrain_mesh, terrain_assets=args.terrain_assets)
@@ -1185,6 +1239,7 @@ def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
         video_height=args.video_height,
         auto_reset=args.auto_reset,
         keep_cmd_on_fall=args.keep_cmd_on_fall,
+        zero_command_after=args.zero_command_after,
     )
     if args.smoke > 0:
         ok = "PASS" if res.get("pass") else "FAIL"
@@ -1211,6 +1266,7 @@ def main() -> None:
                         help="Auto-reset to the initial standing pose when the robot falls (pelvis < 60%% base_z).")
     parser.add_argument("--keep-cmd-on-fall", action="store_true",
                         help="With --auto-reset, keep the velocity command across a fall-reset (default: clear to 0 0 0).")
+    parser.add_argument("--zero-command-after", type=float, default=None)
     parser.add_argument("--terrain", choices=["plane", "gravel"], default="plane",
                         help="Ground to sim2sim on ('plane' default; 'gravel' swaps the floor for the gravel mesh).")
     parser.add_argument("--terrain-level", type=int, default=5)
@@ -1241,6 +1297,7 @@ def main() -> None:
         args.lock_heading,
         args.heading_k,
         args.heading_d,
+        args.zero_command_after,
     )
     print(f"[{'smoke PASS' if args.smoke>0 and res.get('pass') else 'done'}] {res}")
 

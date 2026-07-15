@@ -9,7 +9,7 @@
 | Task name | `walk_z1_omni_run` |
 | Env cfg | `DreameZ1OmniRunFlatEnvCfg` |
 | Agent cfg | `DreameZ1OmniRunAgentCfg` |
-| Base cfg | `DreameZ1TransferWalkFlatEnvCfg` |
+| Base cfg | `DreameWalkFlatEnvCfg` |
 | Experiment name | `walk_z1_omni_run` |
 
 ## Motion Prior
