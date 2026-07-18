@@ -54,6 +54,7 @@ app_launcher = AppLauncher(args_cli)
 simulation_app = app_launcher.app
 import os
 from datetime import datetime
+from pathlib import Path
 
 import torch
 from isaaclab.utils.io import dump_yaml
@@ -69,6 +70,22 @@ torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.allow_tf32 = True
 torch.backends.cudnn.deterministic = False
 torch.backends.cudnn.benchmark = False
+
+
+def _resolve_resume_path(log_root_path: str, load_run: str, load_checkpoint: str) -> str:
+    """Resolve a resume checkpoint from either logs/ or an explicit artifact path."""
+    checkpoint_path = Path(load_checkpoint).expanduser()
+    if checkpoint_path.is_file():
+        return str(checkpoint_path.resolve())
+
+    run_path = Path(load_run).expanduser()
+    if run_path.is_dir():
+        matches = sorted(run_path.glob(load_checkpoint))
+        if not matches:
+            raise FileNotFoundError(f"No checkpoint matching '{load_checkpoint}' under '{run_path}'.")
+        return str(matches[-1].resolve())
+
+    return get_checkpoint_path(log_root_path, load_run, load_checkpoint)
 
 
 def train():
@@ -115,7 +132,7 @@ def train():
 
     if agent_cfg.resume:
         # get path to previous checkpoint
-        resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
+        resume_path = _resolve_resume_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
         print(f"[INFO]: Loading model checkpoint from: {resume_path}")
         # load previously trained model
         runner.load(resume_path)
