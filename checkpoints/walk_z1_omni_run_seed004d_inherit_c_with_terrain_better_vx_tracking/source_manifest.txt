@@ -1,0 +1,13 @@
+task: walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking
+remote_repo: /data/pan-hh/magicbot_amp_isaaclab
+remote_run: logs/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/2026-07-19_03-52-39_real_4096_overwrite_seed004d_20260719_035157
+selection: best Train/mean_reward from TensorBoard event file
+best_saved_reward: 117.973534
+best_saved_step: 11300
+checkpoint: best_so_far_model_11300.pt
+remote_checkpoint: logs/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/2026-07-19_03-52-39_real_4096_overwrite_seed004d_20260719_035157/model_11300.pt
+remote_size: 25583263
+sha256: 6D81885331267DF3ED14B6C69994B66DCEE9C434A15C45287F412C4CB769CD49
+sim2sim_selection: local blind random-velocity gravel + push batch, 6 trials vs seed003c
+sim2sim_result: seed004d won 5/6 by fewer resets, then final velocity L2 error
+sim2sim_summary: checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/blind_tests/20260719_batch_random_push_seed003c_vs_004d/combined_batch_summary.json

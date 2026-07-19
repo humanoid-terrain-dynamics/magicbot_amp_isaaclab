@@ -37,9 +37,22 @@ python legged_lab/scripts/play.py --task=walk_z1_omni_run --num_envs=1 --headles
 
 `play.py` loads a checkpoint from `logs/<experiment>/<run>/`, disables training randomization, exports `policy.pt` and `policy.onnx`, and can record a video under the run's `exported/` directory.
 
+## Z1 Sim2Sim Base
+
+Use seed004d as the current Z1 gravel sim2sim base model:
+
+```bash
+python legged_lab/scripts/z1/sim2sim.py \
+  --policy checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/best_so_far_model_11300.pt \
+  --command 2.0 0.0 0.0 \
+  --terrain gravel --terrain-level 5
+```
+
+This checkpoint was selected from the A100 `seed004d` run and won 5/6 local blind random-velocity gravel + push trials against seed003c.
+
 ## Kept Scope
 
-This repo keeps Z1/Z2/XS IsaacLab assets, AMP motion data, shared environment code, reward/terrain/sensor utilities, sim2sim helpers, and the vendored AMP `rsl_rl`. It intentionally excludes the old `AAAtmp/`, broad historical tasks, generated logs, exported ad hoc policies, and MuJoCo scratch outputs from the source workspace.
+This repo keeps Z1/Z2/XS IsaacLab assets, AMP motion data, shared environment code, reward/terrain/sensor utilities, sim2sim helpers, and the vendored AMP `rsl_rl`. It intentionally excludes the old `AAAtmp/`, broad historical tasks, generated logs, exported ad hoc policies, and MuJoCo scratch artifacts from the source workspace.
 
 ## Seeds
 
