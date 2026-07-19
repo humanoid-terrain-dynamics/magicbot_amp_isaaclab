@@ -14,6 +14,8 @@ Selection notes:
 - TensorBoard `Train/mean_reward` best saved checkpoint: `model_11300.pt`.
 - Local blind random-velocity gravel sim2sim batch: seed004d won 5 of 6 trials against seed003c.
 - Use this checkpoint as the default Z1 gravel sim2sim base model.
+- Performance GIFs for `vx=2.5`, `vy=-0.4`, `wz=1.0`, and `vx=2.0, wz=-1.5` are in
+  `demo_gifs/`.
 
 Example:
 

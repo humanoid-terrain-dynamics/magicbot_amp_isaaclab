@@ -1,5 +1,0 @@
-struct hitbot_cmd_lcmt
-{
-    float position;
-    float current;
-}

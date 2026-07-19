@@ -26,7 +26,6 @@ import isaaclab.sim as sim_utils
 import isaacsim.core.utils.torch as torch_utils  # type: ignore
 import numpy as np
 import torch
-from typing import TYPE_CHECKING
 from isaaclab.assets.articulation import Articulation
 from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCommandCfg
 from isaaclab.managers import EventManager, RewardManager
@@ -43,11 +42,6 @@ from legged_lab.envs.dreame.walk_cfg import DreameWalkFlatEnvCfg
 from legged_lab.utils.env_utils.scene import SceneCfg
 from rsl_rl.env import VecEnv
 from rsl_rl.utils import AMPLoaderDisplay
-
-if TYPE_CHECKING:
-    # Avoid importing Z2 cfg at module import time (prevents circular / partial import issues during app startup).
-    from legged_lab.envs.dreame.z2_walk_cfg import DreameZ2WalkFlatEnvCfg
-
 
 class DreameEnv(VecEnv):
     URDF_JOINT_NAMES = [
@@ -98,16 +92,10 @@ class DreameEnv(VecEnv):
 
     def __init__(
         self,
-        cfg: (
-            DreameWalkFlatEnvCfg
-            | "DreameZ2WalkFlatEnvCfg"
-        ),
+        cfg: DreameWalkFlatEnvCfg,
         headless,
     ):
-        self.cfg: (
-            DreameWalkFlatEnvCfg
-            | "DreameZ2WalkFlatEnvCfg"
-        )
+        self.cfg: DreameWalkFlatEnvCfg
 
         self.cfg = cfg
         self.headless = headless
@@ -123,7 +111,14 @@ class DreameEnv(VecEnv):
             render_interval=cfg.sim.decimation,
             save_logs_to_file=self._resolve_isaaclab_save_logs_to_file(),
             log_dir=self._resolve_isaaclab_log_dir(),
-            physx=PhysxCfg(gpu_max_rigid_patch_count=cfg.sim.physx.gpu_max_rigid_patch_count),
+            physx=PhysxCfg(
+                gpu_max_rigid_patch_count=cfg.sim.physx.gpu_max_rigid_patch_count,
+                gpu_max_rigid_contact_count=cfg.sim.physx.gpu_max_rigid_contact_count,
+                gpu_collision_stack_size=cfg.sim.physx.gpu_collision_stack_size,
+                gpu_total_aggregate_pairs_capacity=cfg.sim.physx.gpu_total_aggregate_pairs_capacity,
+                gpu_temp_buffer_capacity=cfg.sim.physx.gpu_temp_buffer_capacity,
+                gpu_heap_capacity=cfg.sim.physx.gpu_heap_capacity,
+            ),
             physics_material=sim_utils.RigidBodyMaterialCfg(
                 friction_combine_mode="multiply",
                 restitution_combine_mode="multiply",
@@ -137,32 +132,12 @@ class DreameEnv(VecEnv):
 
         self.scene = InteractiveScene(scene_cfg)
 
-        joint_names = getattr(self.cfg.robot, "urdf_joint_names", None) or []
         if getattr(self.cfg.robot, "filter_upper_lower_self_collision", False):
             from legged_lab.utils.z1_collision_filters import apply_z1_upper_lower_filtered_pairs_pre_sim
 
             n_pairs = apply_z1_upper_lower_filtered_pairs_pre_sim()
             if n_pairs > 0:
                 print(f"[Z1] Upper/lower self-collision filters (pre-sim): {n_pairs} pair(s).")
-        elif len(joint_names) == 31:
-            from legged_lab.utils.z2_collision_filters import apply_z2_head_filtered_pairs_pre_sim
-
-            n_pairs = apply_z2_head_filtered_pairs_pre_sim()
-            if n_pairs > 0:
-                print(f"[Z2] Head self-collision filters (pre-sim): {n_pairs} pair(s).")
-        elif len(joint_names) == 15 and os.environ.get("XS_SKIP_TERRAIN_FILTER", "").lower() not in {
-            "1",
-            "true",
-            "yes",
-            "on",
-        }:
-            from legged_lab.utils.xs_collision_filters import apply_xs_non_contact_ground_filtered_pairs_pre_sim
-
-            n_pairs = apply_xs_non_contact_ground_filtered_pairs_pre_sim()
-            if n_pairs > 0:
-                print(f"[XS] Non-contact terrain collision filters (pre-sim): {n_pairs} pair(s).")
-        elif len(joint_names) == 15:
-            print("[XS] Non-contact terrain collision filters skipped by XS_SKIP_TERRAIN_FILTER.")
 
         self.sim.reset()
 
@@ -277,8 +252,7 @@ class DreameEnv(VecEnv):
             else ["left_knee_link", "right_knee_link"]
         )
         self.knee_body_ids, _ = self.robot.find_bodies(name_keys=_knee_body_names, preserve_order=True)
-        # Z2: head_yaw_link; Z1: head_link (single head body, no pitch/yaw joints).
-        # head_body_names: None = auto-detect; [] = no head (e.g. XS); list = explicit.
+        # Z1 uses a single head body. None auto-detects it; [] disables head tracking.
         self.head_body_ids: list[int] = []
         _head_body_names_cfg = self.cfg.robot.head_body_names
         if _head_body_names_cfg is not None:
@@ -287,7 +261,7 @@ class DreameEnv(VecEnv):
                     name_keys=_head_body_names_cfg, preserve_order=True
                 )
         else:
-            for _head_body_name in ("head_yaw_link", "head_link"):
+            for _head_body_name in ("head_link",):
                 if _head_body_name in self.robot.body_names:
                     self.head_body_ids, _ = self.robot.find_bodies(
                         name_keys=[_head_body_name], preserve_order=True
@@ -369,7 +343,7 @@ class DreameEnv(VecEnv):
         )
         self.ankle_joint_ids, _ = self.robot.find_joints(name_keys=_ankle_joint_names, preserve_order=True)
 
-        # Optional: explicit AMP end-effector body IDs for non-Z1/Z2 robots.
+        # Optional: explicit AMP end-effector body IDs for seed experiments.
         self._amp_ee_body_ids: list[int] = []
         if self.cfg.robot.amp_end_effector_body_names:
             self._amp_ee_body_ids, _ = self.robot.find_bodies(
@@ -1064,8 +1038,7 @@ class DreameEnv(VecEnv):
             ]
         )
 
-        # End-effector positions: use explicit cfg list when set (e.g. XS),
-        # otherwise fall back to Z1/Z2 hardcoded 9-element order.
+        # End-effector positions: use explicit cfg list when set; otherwise use the Z1 9-element order.
         if self._amp_ee_body_ids:
             ee_parts = [_body_pos_in_base(bid) for bid in self._amp_ee_body_ids]
         else:

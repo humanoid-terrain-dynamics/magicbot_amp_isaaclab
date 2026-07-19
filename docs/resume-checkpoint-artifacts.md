@@ -89,9 +89,8 @@ python legged_lab/scripts/train.py \
 
 支持范围是“所有已注册且 cfg 兼容的 task/seed”，不是“所有历史 seed”。
 
-- baseline task 默认已注册：`walk_z1_omni_run`、`z2_walk`、`xs_run`。
+- baseline task 默认只注册：`walk_z1_omni_run`。
 - seed task 必须显式传 `--extra_task_register=<seed>.register`，否则 task registry 中没有这个 task。
 - 只要 checkpoint 是完整训练状态（`model_state_dict`、`optimizer_state_dict`、`discriminator_state_dict`、`amp_normalizer`、`iter`），并且当前 cfg 生成的 actor/critic/discriminator 形状与 checkpoint 一致，就可以恢复。
 - 如果 seed 改了机器人 DoF、观测历史、height scan 尺寸、AMP obs 维度、policy hidden dims、discriminator hidden dims、动作维度等，checkpoint 会在 `runner.load()` 的 `load_state_dict` 阶段失败。这是正确行为，不应该强行当作 fresh run。
 - seed004c 继承 seed003c 的奖励和 AMP prior 配置，所以它需要 seed003c cfg 文件存在；这是 Python cfg 继承关系，不是 resume-path 支持只适用于 seed003c。
-

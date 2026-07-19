@@ -21,14 +21,14 @@ env/
 .vscode/
 .claude/
 
-# --- Training artifacts (live on the server, not in repo — see CLAUDE.md) ---
+# --- Training artifacts (live on the server, not in repo; see CLAUDE.md) ---
 logs/
 exported/
 videos/
 runs/
 wandb/
 
-# Checkpoints: 默认全部忽略；仅放行各 README.md 评价为「理想」的策略
+# Checkpoints: ignore by default; allow only curated Z1 base policies and demo GIFs.
 /checkpoints/**
 !/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/
 !/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/README.md
@@ -40,10 +40,9 @@ wandb/
 !/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/README.md
 !/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/source_manifest.txt
 !/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/best_so_far_model_11300.pt
-!/checkpoints/z2_walk/
-!/checkpoints/z2_walk/README.md
-!/checkpoints/z2_walk/source_manifest.txt
-!/checkpoints/z2_walk/best_so_far_model_33400.pt
+!/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/demo_gifs/
+!/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/demo_gifs/README.md
+!/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/demo_gifs/*.gif
 
 # --- Runtime outputs (sim2sim / viewer logs & recordings) ---
 outputs/
@@ -53,13 +52,13 @@ outputs/
 # --- Local snapshot archives (dated backups, not source) ---
 magicbot-XS_*.zip
 
-# --- Backup motion clips (never trained on — see CLAUDE.md z2 glob convention) ---
+# --- Backup motion clips (never trained on; see CLAUDE.md glob convention) ---
 *.bak
 
 # --- Office source docs (markdown derivatives are committed, not the .docx) ---
 *.doc
 *.docx
-repo-docs/sim2real/无NV操作方式.md
+repo-docs/sim2real/*.md
 
 # --- USD assets (large; kept out of git, load from local/server asset store) ---
 *.usd
@@ -70,7 +69,38 @@ repo-docs/sim2real/无NV操作方式.md
 AAAtmp/
 deploy/
 biped_lcm_types/
+magicbot-XS/
 humanoid_lcm_latest/
 humanoid_x11/
 lite_humanoid_controller/
 magicbot-z1_sdk/
+
+# --- Archived non-Z1 robot material (local only) ---
+checkpoints/z2_walk/
+docs/xs_run_iter_time_speedup.md
+legged_lab/assets/dreame_lite/z2.py
+legged_lab/assets/dreame_lite/z2/
+legged_lab/assets/dreame_lite/xs.py
+legged_lab/assets/dreame_lite/xs/
+legged_lab/envs/dreame/z2_walk_cfg.py
+legged_lab/envs/dreame/xs_run_cfg.py
+legged_lab/envs/dreame/datasets/motion_amp_expert/z2/
+legged_lab/envs/dreame/datasets/motion_amp_expert/xs_run/
+legged_lab/envs/dreame/datasets/motion_amp_expert/xs_idle_stand/
+legged_lab/envs/dreame/datasets/motion_visualization/*z2*
+legged_lab/envs/dreame/datasets/motion_visualization/xs_run/
+legged_lab/envs/dreame/datasets/motion_visualization/xs_idle_stand/
+legged_lab/envs/dreame/seeds/REWARD_COMPARE_Z2.md
+legged_lab/envs/dreame/seeds/REWARD_COMPARE_XS.md
+legged_lab/envs/dreame/seeds/seed006_z2_highspeed_yawidle/
+legged_lab/envs/dreame/seeds/seed012_xs_stand20/
+legged_lab/envs/dreame/seeds/seed013_xs_stand10/
+legged_lab/scripts/z2/
+legged_lab/scripts/*z2*.py
+legged_lab/scripts/*xs*.py
+legged_lab/scripts/expand_amp_expert_add_head.py
+legged_lab/scripts/gmr_data_conversion.py
+legged_lab/scripts/make_idle_stand_weighted.py
+legged_lab/scripts/play_pkl_mujoco.py
+legged_lab/utils/z2_collision_filters.py
+legged_lab/utils/xs_collision_filters.py

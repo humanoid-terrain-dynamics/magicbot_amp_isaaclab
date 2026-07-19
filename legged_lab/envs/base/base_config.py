@@ -75,8 +75,8 @@ class RobotCfg:
     amp_leg_only: bool = False
     # Ignore PhysX self-collisions between upper body (torso/arms/head) and legs.
     filter_upper_lower_self_collision: bool = False
-    # --- Optional body/joint overrides for non-Z1/Z2 robots (e.g. XS).
-    # When non-empty, DreameEnv uses these instead of the hardcoded Z1/Z2 names.
+    # --- Optional body/joint overrides for Z1 seed experiments.
+    # When non-empty, DreameEnv uses these instead of the default Z1 names.
     hand_body_names: list = []
     elbow_body_names: list = []
     knee_body_names: list = []
@@ -272,6 +272,15 @@ class DomainRandCfg:
 @configclass
 class PhysxCfg:
     gpu_max_rigid_patch_count: int = 10 * 2**15
+    # GPU dynamics memory buffers. Bumped from IsaacLab defaults because the stock
+    # values overflow and DROP CONTACTS at >=8192 envs on generated terrain (GRAVEL):
+    #   PhysX error: PxGpuDynamicsMemoryConfig::collisionStackSize buffer overflow ...
+    #   Contacts have been dropped.   (collisionStackSize == gpu_collision_stack_size)
+    gpu_max_rigid_contact_count: int = 2**24           # IsaacLab default 2**23
+    gpu_collision_stack_size: int = 2**28              # IsaacLab default 2**26 (pinned host mem)
+    gpu_total_aggregate_pairs_capacity: int = 2**23    # IsaacLab default 2**21
+    gpu_temp_buffer_capacity: int = 2**25              # IsaacLab default 2**24
+    gpu_heap_capacity: int = 2**27                     # IsaacLab default 2**26
 
 
 @configclass

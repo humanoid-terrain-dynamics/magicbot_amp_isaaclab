@@ -2,7 +2,7 @@
 # All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Generic CPU MuJoCo sim2sim runner for the AMP/legged_lab policies.
+"""Generic CPU MuJoCo sim2sim runner for the Z1 AMP/legged_lab policies.
 
 Loads a trained actor — either a **JIT TorchScript** export (``torch.jit.load``) or a
 **raw rsl_rl checkpoint** (``model_state_dict`` + ``amp_normalizer``) produced by
@@ -26,9 +26,9 @@ Joint mapping is **name-driven**: policy-order arrays (kp/kd/tau/default) are pa
 canonical policy joint-name list, and mapped at init to MuJoCo actuator / qpos / qvel addresses
 by joint name — so XML joint ordering does not have to match the policy order.
 
-Usage from a thin entry script (``sim2sim.py`` / ``sim2sim_z2.py``)::
+Usage from the thin entry script (``sim2sim.py``)::
 
-    from legged_lab.scripts._sim2sim_core import ROBOTS, run
+    from legged_lab.scripts.z1._sim2sim_core import ROBOTS, run
     run(robot="z1", policy_path="...", model_path="...", duration=..., headless=..., smoke=...)
 
 CLI flags (when invoked directly): ``--robot``, ``--policy``, ``--model``, ``--duration``,
@@ -58,7 +58,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from legged_lab.scripts.play_video_recorder import _save_with_cv2, _save_with_imageio
-from legged_lab.scripts.z1._mjlab_terrain_assets import generate_mjlab_terrain_assets
+from legged_lab.scripts.z1.terrain_generator import generate_mjlab_terrain_assets
 
 try:
     import mujoco_viewer
@@ -134,7 +134,7 @@ _patch_mujoco_viewer_markers()
 
 
 # --------------------------------------------------------------------------- #
-# Canonical policy joint orders (must match DreameEnv.URDF_JOINT_NAMES / Z2_URDF_JOINT_NAMES)
+# Canonical policy joint order (must match DreameEnv.URDF_JOINT_NAMES)
 # --------------------------------------------------------------------------- #
 Z1_23DOF_POLICY_JOINTS: List[str] = [
     "left_hip_pitch_joint", "left_hip_roll_joint", "left_hip_yaw_joint",
@@ -148,22 +148,8 @@ Z1_23DOF_POLICY_JOINTS: List[str] = [
     "right_elbow_joint", "right_wrist_yaw_joint",
 ]
 
-Z2_31DOF_POLICY_JOINTS: List[str] = [
-    "left_hip_pitch_joint", "left_hip_roll_joint", "left_hip_yaw_joint",
-    "left_knee_joint", "left_ankle_pitch_joint", "left_ankle_roll_joint",
-    "right_hip_pitch_joint", "right_hip_roll_joint", "right_hip_yaw_joint",
-    "right_knee_joint", "right_ankle_pitch_joint", "right_ankle_roll_joint",
-    "waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint",
-    "head_pitch_joint", "head_yaw_joint",
-    "left_shoulder_pitch_joint", "left_shoulder_roll_joint", "left_shoulder_yaw_joint",
-    "left_elbow_joint", "left_wrist_roll_joint", "left_wrist_pitch_joint", "left_wrist_yaw_joint",
-    "right_shoulder_pitch_joint", "right_shoulder_roll_joint", "right_shoulder_yaw_joint",
-    "right_elbow_joint", "right_wrist_roll_joint", "right_wrist_pitch_joint", "right_wrist_yaw_joint",
-]
-
 DEFAULT_Z1_XML = REPO_ROOT / "legged_lab" / "assets" / "dreame_lite" / "dreame_z1" / "mjcf" / "MagicBotZ1_23dof_20260325.xml"
-DEFAULT_Z2_XML = REPO_ROOT / "legged_lab" / "assets" / "dreame_lite" / "z2" / "mjcf" / "MagicBotZ2_hosted.xml"
-DEFAULT_GENERATED_TERRAIN_DIR = REPO_ROOT / "outputs" / "sim2sim_terrain" / "mjlab_gravel"
+DEFAULT_GENERATED_TERRAIN_DIR = REPO_ROOT / "checkpoints" / "sim2sim_terrain" / "mjlab_gravel"
 
 
 # --------------------------------------------------------------------------- #
@@ -245,67 +231,7 @@ def _z1_config() -> RobotConfig:
     )
 
 
-def _z2_config() -> RobotConfig:
-    # PD/default keyed by joint name (from host_z2_mujoco.py HOME_JOINT_POS / KP / KD / TAU_LIMIT),
-    # expanded into Z2_URDF_JOINT_NAMES (policy) order.
-    home = {
-        "left_hip_pitch_joint": -0.3, "left_hip_roll_joint": 0.0, "left_hip_yaw_joint": 0.0,
-        "left_knee_joint": 0.65, "left_ankle_pitch_joint": -0.3, "left_ankle_roll_joint": 0.0,
-        "right_hip_pitch_joint": -0.3, "right_hip_roll_joint": 0.0, "right_hip_yaw_joint": 0.0,
-        "right_knee_joint": 0.65, "right_ankle_pitch_joint": -0.3, "right_ankle_roll_joint": 0.0,
-        "waist_yaw_joint": 0.0, "waist_roll_joint": 0.0, "waist_pitch_joint": 0.0,
-        "head_pitch_joint": 0.0, "head_yaw_joint": 0.0,
-        "left_shoulder_pitch_joint": 0.2, "left_shoulder_roll_joint": 0.15, "left_shoulder_yaw_joint": 0.0,
-        "left_elbow_joint": 1.0, "left_wrist_roll_joint": 0.0, "left_wrist_pitch_joint": 0.0, "left_wrist_yaw_joint": 0.0,
-        "right_shoulder_pitch_joint": 0.2, "right_shoulder_roll_joint": -0.15, "right_shoulder_yaw_joint": 0.0,
-        "right_elbow_joint": 1.0, "right_wrist_roll_joint": 0.0, "right_wrist_pitch_joint": 0.0, "right_wrist_yaw_joint": 0.0,
-    }
-    kp_map = {**{n: 120.0 for n in (
-        "left_hip_pitch_joint", "left_hip_roll_joint", "left_hip_yaw_joint",
-        "right_hip_pitch_joint", "right_hip_roll_joint", "right_hip_yaw_joint")},
-        "left_knee_joint": 160.0, "right_knee_joint": 160.0,
-        "left_ankle_pitch_joint": 80.0, "right_ankle_pitch_joint": 80.0,
-        "left_ankle_roll_joint": 50.0, "right_ankle_roll_joint": 50.0,
-        "waist_yaw_joint": 100.0, "waist_roll_joint": 70.0, "waist_pitch_joint": 70.0,
-        "head_pitch_joint": 20.0, "head_yaw_joint": 20.0}
-    kd_map = {**{n: 8.0 for n in (
-        "left_hip_pitch_joint", "left_hip_roll_joint", "left_hip_yaw_joint",
-        "right_hip_pitch_joint", "right_hip_roll_joint", "right_hip_yaw_joint")},
-        "left_knee_joint": 10.0, "right_knee_joint": 10.0,
-        "left_ankle_pitch_joint": 6.0, "right_ankle_pitch_joint": 6.0,
-        "left_ankle_roll_joint": 4.0, "right_ankle_roll_joint": 4.0,
-        "waist_yaw_joint": 6.0, "waist_roll_joint": 5.0, "waist_pitch_joint": 5.0,
-        "head_pitch_joint": 1.5, "head_yaw_joint": 1.5}
-    tau_map = {**{n: 100.0 for n in (
-        "left_hip_pitch_joint", "left_hip_roll_joint", "left_hip_yaw_joint",
-        "right_hip_pitch_joint", "right_hip_roll_joint", "right_hip_yaw_joint")},
-        "left_knee_joint": 120.0, "right_knee_joint": 120.0,
-        "left_ankle_pitch_joint": 80.0, "right_ankle_pitch_joint": 80.0,
-        "left_ankle_roll_joint": 20.0, "right_ankle_roll_joint": 20.0,
-        "waist_yaw_joint": 100.0, "waist_roll_joint": 50.0, "waist_pitch_joint": 50.0,
-        "head_pitch_joint": 17.5, "head_yaw_joint": 17.5}
-    arm_kp, arm_kd, arm_tau = 45.0, 4.0, 50.0
-    wrist_kp, wrist_kd, wrist_tau = 18.0, 1.0, 17.5
-    for n in ("left_shoulder_pitch_joint", "left_shoulder_roll_joint", "left_shoulder_yaw_joint", "left_elbow_joint",
-              "right_shoulder_pitch_joint", "right_shoulder_roll_joint", "right_shoulder_yaw_joint", "right_elbow_joint"):
-        kp_map[n] = arm_kp; kd_map[n] = arm_kd; tau_map[n] = arm_tau
-    for n in ("left_wrist_roll_joint", "left_wrist_pitch_joint", "left_wrist_yaw_joint",
-              "right_wrist_roll_joint", "right_wrist_pitch_joint", "right_wrist_yaw_joint"):
-        kp_map[n] = wrist_kp; kd_map[n] = wrist_kd; tau_map[n] = wrist_tau
-
-    J = Z2_31DOF_POLICY_JOINTS
-    return RobotConfig(
-        name="z2", model_path=DEFAULT_Z2_XML, policy_joints=J,
-        default_dof_pos=np.array([home[n] for n in J], dtype=np.float64),
-        kp=np.array([kp_map[n] for n in J], dtype=np.float64),
-        kd=np.array([kd_map[n] for n in J], dtype=np.float64),
-        tau_limit=np.array([tau_map[n] for n in J], dtype=np.float64),
-        base_z=0.706206, gyro_sensor="pelvis_gyro",
-        action_scale=0.25, gait_cycle=0.85,
-    )
-
-
-ROBOTS = {"z1": _z1_config, "z2": _z2_config}
+ROBOTS = {"z1": _z1_config}
 
 
 # --------------------------------------------------------------------------- #
@@ -628,10 +554,10 @@ class MujocoAmpRunner:
         self._report_terrain_clearance()
 
     def _is_fallen(self) -> bool:
-        """Fall detection: pelvis below 60% of base height, or non-finite state."""
+        """Fall detection: pelvis below 60% of nominal terrain-relative base height."""
         if not np.isfinite(self.data.qpos).all():
             return True
-        return self._pelvis_z() < self.cfg.base_z * 0.6
+        return self._pelvis_height_above_terrain() < self.cfg.base_z * 0.6
 
     # ----- setup helpers ----- #
     def _validate_robot_config(self) -> None:
@@ -759,12 +685,21 @@ class MujocoAmpRunner:
             return np.array(self.data.qpos[0:3], dtype=np.float64)
         return np.array([0.0, 0.0, self._pelvis_z()], dtype=np.float64)
 
+    def _pelvis_height_above_terrain(self) -> float:
+        base = self._base_position()
+        return float(base[2] - self._terrain_height_at(float(base[0]), float(base[1])))
+
     def _measured_velocity(self) -> np.ndarray:
         if self._free_dof_base is None:
             return np.zeros(3, dtype=np.float64)
         vx_vy = np.array(self.data.qvel[self._free_dof_base:self._free_dof_base + 2], dtype=np.float64)
         wz = float(self.data.qvel[self._free_dof_base + 5])
         return np.array([vx_vy[0], vx_vy[1], wz], dtype=np.float64)
+
+    def _apply_planar_velocity_push(self, velocity_xy: Optional[np.ndarray]) -> None:
+        if velocity_xy is None or self._free_dof_base is None:
+            return
+        self.data.qvel[self._free_dof_base:self._free_dof_base + 2] = np.array(velocity_xy, dtype=np.float64)
 
     def _base_yaw(self) -> float:
         if self.model.nq < 7:
@@ -849,7 +784,9 @@ class MujocoAmpRunner:
             command: Optional[Sequence[float]] = None, headless_video: Optional[str] = None,
             video_fps: float = 50.0, video_width: int = 640, video_height: int = 368,
             auto_reset: bool = False, keep_cmd_on_fall: bool = False,
-            zero_command_after: Optional[float] = None) -> dict:
+            zero_command_after: Optional[float] = None,
+            push_interval_s: float = 0.0, push_speed: float = 0.0, push_duration_s: float = 0.2,
+            push_direction: Optional[Sequence[float]] = None) -> dict:
         self.auto_reset = auto_reset
         self.keep_cmd_on_fall = keep_cmd_on_fall
         self._resets = 0
@@ -872,6 +809,7 @@ class MujocoAmpRunner:
         t0 = time.perf_counter()
         min_z = float("inf")
         start_pos = self._base_position()
+        push_event_ids: set[int] = set()
         while self.episode_step < max_steps:
             sim_t = self.episode_step * self.dt_control
             if (
@@ -896,10 +834,17 @@ class MujocoAmpRunner:
                 act = self.policy(torch.tensor(self.obs_history, dtype=torch.float32).unsqueeze(0))
             self.action = act.detach().numpy().ravel()[:self.num_action]
             self.action = np.clip(self.action, -self.cfg.clip_action, self.cfg.clip_action)
-            for _ in range(self.cfg.decimation):
+            for substep in range(self.cfg.decimation):
+                substep_t = self.episode_step * self.dt_control + substep * self.cfg.dt
+                event_id, push_velocity = periodic_push_velocity(
+                    substep_t, push_interval_s, push_speed, push_duration_s, push_direction
+                )
+                if event_id is not None:
+                    push_event_ids.add(event_id)
                 self.data.qfrc_applied[:] = 0.0
                 self._step_control()
                 self._apply_heading_anchor()
+                self._apply_planar_velocity_push(push_velocity)
                 mujoco.mj_step(self.model, self.data)
             if viewer is not None:
                 if not viewer.is_running():
@@ -934,12 +879,14 @@ class MujocoAmpRunner:
         sim_time = max(self.episode_step * self.dt_control, 1e-9)
         displacement = final_pos - start_pos
         avg_vel = displacement / sim_time
-        fell = (self._resets > 0) or (final_z < (self.cfg.base_z * 0.6))
+        final_rel_z = self._pelvis_height_above_terrain()
+        fell = (self._resets > 0) or (final_rel_z < (self.cfg.base_z * 0.6))
         result = {
             "robot": self.cfg.name, "policy_kind": self.policy_kind, "steps": self.episode_step,
             "resets": self._resets,
             "actor_in_dim": self.actor_in_dim, "num_action": self.num_action, "frame_dim": self.frame_dim,
             "elapsed_s": round(elapsed, 3), "final_pelvis_z": round(final_z, 4),
+            "final_pelvis_height_above_terrain": round(final_rel_z, 4),
             "min_pelvis_z": round(min_z, 4), "finite_qpos": finite, "fell": fell,
             "sim_time_s": round(sim_time, 3),
             "base_start_xyz": [round(float(v), 4) for v in start_pos],
@@ -958,6 +905,14 @@ class MujocoAmpRunner:
         if zero_command_after is not None:
             result["zero_command_after_s"] = float(zero_command_after)
             result["zero_command_triggered"] = bool(zero_command_triggered)
+        if push_speed > 0.0 and push_interval_s > 0.0 and push_duration_s > 0.0:
+            result["periodic_push"] = {
+                "speed_mps": float(push_speed),
+                "interval_s": float(push_interval_s),
+                "duration_s": float(push_duration_s),
+                "direction_xy": None if push_direction is None else [float(v) for v in push_direction],
+                "events": len(push_event_ids),
+            }
         if smoke_steps > 0:
             result["pass"] = bool(finite)
         return result
@@ -1085,7 +1040,7 @@ def _wrap_pi(angle: float) -> float:
 
 
 # --------------------------------------------------------------------------- #
-# Entry helpers used by sim2sim.py / sim2sim_z2.py
+# Entry helpers used by sim2sim.py
 # --------------------------------------------------------------------------- #
 def latest_checkpoint(search_dir: Path, pattern: str = "*.pt") -> Optional[str]:
     """Newest-mtime .pt under ``search_dir`` (goal C: 'most recently updated')."""
@@ -1098,7 +1053,6 @@ def latest_checkpoint(search_dir: Path, pattern: str = "*.pt") -> Optional[str]:
 
 COMMAND_PROFILES = {
     "unbounded": None,
-    "z2_walk": ((-1.0, 2.5), (-0.7, 0.7), (-1.0, 1.0)),
 }
 
 
@@ -1110,6 +1064,43 @@ def configure_heading_anchor(cfg: RobotConfig, lock_heading: bool, heading_k: fl
     cfg.heading_d = float(heading_d)
 
 
+def periodic_push_velocity(
+    sim_t: float,
+    interval_s: float,
+    speed: float,
+    duration_s: float,
+    direction_xy: Optional[Sequence[float]] = None,
+) -> tuple[Optional[int], Optional[np.ndarray]]:
+    """Return the active planar push velocity for ``sim_t``."""
+    interval = float(interval_s)
+    duration = float(duration_s)
+    speed = float(speed)
+    if interval <= 0.0 or duration <= 0.0 or speed <= 0.0:
+        return None, None
+    event_id = int(np.floor((float(sim_t) + 1e-9) / interval))
+    if event_id < 1:
+        return None, None
+    event_start = event_id * interval
+    if sim_t < event_start - 1e-9 or sim_t >= event_start + duration:
+        return None, None
+
+    if direction_xy is None:
+        directions = (
+            np.array([1.0, 0.0], dtype=np.float64),
+            np.array([0.0, 1.0], dtype=np.float64),
+            np.array([-1.0, 0.0], dtype=np.float64),
+            np.array([0.0, -1.0], dtype=np.float64),
+        )
+        direction = directions[(event_id - 1) % len(directions)]
+    else:
+        direction = np.array(direction_xy, dtype=np.float64)
+        norm = float(np.linalg.norm(direction))
+        if norm <= 1e-9:
+            return None, None
+        direction = direction / norm
+    return event_id, direction * speed
+
+
 def run(robot: str, policy_path: str, model_path: Optional[str] = None, duration: float = 100.0,
         headless: bool = False, smoke: int = 0, command: Optional[Sequence[float]] = None,
         headless_video: Optional[str] = None, video_fps: float = 50.0,
@@ -1118,7 +1109,9 @@ def run(robot: str, policy_path: str, model_path: Optional[str] = None, duration
         terrain: str = "plane", terrain_level: int = 5,
         terrain_mesh: Optional[str] = None, terrain_assets: Optional[str] = None,
         lock_heading: bool = False, heading_k: float = 0.0, heading_d: float = 0.0,
-        zero_command_after: Optional[float] = None) -> dict:
+        zero_command_after: Optional[float] = None,
+        push_interval_s: float = 0.0, push_speed: float = 0.0, push_duration_s: float = 0.2,
+        push_direction: Optional[Sequence[float]] = None) -> dict:
     if robot not in ROBOTS:
         raise ValueError(f"unknown robot '{robot}'; choose from {list(ROBOTS)}")
     cfg = ROBOTS[robot]()
@@ -1141,6 +1134,10 @@ def run(robot: str, policy_path: str, model_path: Optional[str] = None, duration
         auto_reset=auto_reset,
         keep_cmd_on_fall=keep_cmd_on_fall,
         zero_command_after=zero_command_after,
+        push_interval_s=push_interval_s,
+        push_speed=push_speed,
+        push_duration_s=push_duration_s,
+        push_direction=push_direction,
     )
 
 
@@ -1173,6 +1170,14 @@ def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
                         help="With --auto-reset, keep the velocity command across a fall-reset (default: clear to 0 0 0).")
     parser.add_argument("--zero-command-after", type=float, default=None, metavar="SECONDS",
                         help="After SECONDS of sim time, set command to 0 0 0 without resetting the robot.")
+    parser.add_argument("--push-speed", type=float, default=0.0,
+                        help="Planar base velocity push magnitude in m/s. 0 disables periodic pushes.")
+    parser.add_argument("--push-interval-s", type=float, default=0.0,
+                        help="Seconds between periodic pushes. First push starts after one interval.")
+    parser.add_argument("--push-duration-s", type=float, default=0.2,
+                        help="Duration in seconds for each planar velocity push.")
+    parser.add_argument("--push-direction", type=float, nargs=2, default=None, metavar=("X", "Y"),
+                        help="Optional fixed world-XY push direction. Default cycles +x,+y,-x,-y.")
     parser.add_argument("--terrain", choices=["plane", "gravel"], default="plane",
                         help="Ground to sim2sim on. 'plane' = the robot MJCF's flat floor (default); "
                              "'gravel' = swap the floor for the exported gravel mesh (needs --terrain-assets).")
@@ -1240,6 +1245,10 @@ def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
         auto_reset=args.auto_reset,
         keep_cmd_on_fall=args.keep_cmd_on_fall,
         zero_command_after=args.zero_command_after,
+        push_interval_s=args.push_interval_s,
+        push_speed=args.push_speed,
+        push_duration_s=args.push_duration_s,
+        push_direction=args.push_direction,
     )
     if args.smoke > 0:
         ok = "PASS" if res.get("pass") else "FAIL"
@@ -1267,6 +1276,10 @@ def main() -> None:
     parser.add_argument("--keep-cmd-on-fall", action="store_true",
                         help="With --auto-reset, keep the velocity command across a fall-reset (default: clear to 0 0 0).")
     parser.add_argument("--zero-command-after", type=float, default=None)
+    parser.add_argument("--push-speed", type=float, default=0.0)
+    parser.add_argument("--push-interval-s", type=float, default=0.0)
+    parser.add_argument("--push-duration-s", type=float, default=0.2)
+    parser.add_argument("--push-direction", type=float, nargs=2, default=None, metavar=("X", "Y"))
     parser.add_argument("--terrain", choices=["plane", "gravel"], default="plane",
                         help="Ground to sim2sim on ('plane' default; 'gravel' swaps the floor for the gravel mesh).")
     parser.add_argument("--terrain-level", type=int, default=5)
@@ -1298,6 +1311,10 @@ def main() -> None:
         args.heading_k,
         args.heading_d,
         args.zero_command_after,
+        args.push_interval_s,
+        args.push_speed,
+        args.push_duration_s,
+        args.push_direction,
     )
     print(f"[{'smoke PASS' if args.smoke>0 and res.get('pass') else 'done'}] {res}")
 

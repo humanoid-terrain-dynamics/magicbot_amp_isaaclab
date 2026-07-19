@@ -73,6 +73,52 @@ def track_ang_vel_z_world_exp(
     return torch.exp(-ang_vel_error / std**2)
 
 
+def track_lin_vel_x_yaw_frame_exp(
+    env: BaseEnv | DreameEnv, std: float, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")
+) -> torch.Tensor:
+    """Track commanded body-frame forward velocity independently from lateral velocity."""
+    asset: Articulation = env.scene[asset_cfg.name]
+    vel_yaw = math_utils.quat_rotate_inverse(
+        math_utils.yaw_quat(asset.data.root_quat_w), asset.data.root_lin_vel_w[:, :3]
+    )
+    error = torch.square(env.command_generator.command[:, 0] - vel_yaw[:, 0])
+    return torch.exp(-error / std**2)
+
+
+def track_lin_vel_y_yaw_frame_exp(
+    env: BaseEnv | DreameEnv, std: float, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")
+) -> torch.Tensor:
+    """Track commanded body-frame lateral velocity independently from forward velocity."""
+    asset: Articulation = env.scene[asset_cfg.name]
+    vel_yaw = math_utils.quat_rotate_inverse(
+        math_utils.yaw_quat(asset.data.root_quat_w), asset.data.root_lin_vel_w[:, :3]
+    )
+    error = torch.square(env.command_generator.command[:, 1] - vel_yaw[:, 1])
+    return torch.exp(-error / std**2)
+
+
+def heading_alignment_exp(
+    env: BaseEnv | DreameEnv,
+    std: float = 0.35,
+    cmd_threshold: float = 0.25,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Reward heading-target alignment for non-trivial translational commands."""
+    asset: Articulation = env.scene[asset_cfg.name]
+    cmd_xy = env.command_generator.command[:, :2]
+    cmd_norm = torch.norm(cmd_xy, dim=1)
+    if hasattr(env.command_generator, "heading_target") and hasattr(asset.data, "heading_w"):
+        heading_error = math_utils.wrap_to_pi(env.command_generator.heading_target - asset.data.heading_w)
+        if hasattr(env.command_generator, "is_heading_env"):
+            active_heading = env.command_generator.is_heading_env.float()
+        else:
+            active_heading = torch.ones_like(cmd_norm)
+        return torch.exp(-torch.square(heading_error) / std**2) * (cmd_norm > cmd_threshold).float() * active_heading
+
+    yaw_rate = asset.data.root_ang_vel_w[:, 2]
+    return torch.exp(-torch.square(yaw_rate) / std**2) * (cmd_norm > cmd_threshold).float()
+
+
 def lin_vel_x_command_error_l2(
     env: BaseEnv | DreameEnv,
     asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
@@ -258,7 +304,7 @@ def com_over_feet_exp(
 
     The support center is the mean of the two ankle positions pushed forward by
     ``foot_offset_x`` along the base heading to approximate mid-sole: the ankle joint sits
-    behind mid-foot (XS: sole center ~6 cm forward of the ankle), so using the ankle point
+    behind mid-foot (sole center is roughly forward of the ankle), so using the ankle point
     directly would bias the policy to lean backward. Returns
     ``exp(-||root_xy - foot_center_xy||^2 / std^2)``: ~1 when the pelvis is over the feet,
     decaying as the CoM drifts off the support polygon.
@@ -422,7 +468,7 @@ def head_joint_default_l2(
         joint_names=["head_pitch_joint", "head_yaw_joint"],
     ),
 ) -> torch.Tensor:
-    """Penalize head joint deviation from default pose (Z2 default is 0 for pitch/yaw)."""
+    """Penalize head joint deviation from the default pose."""
     asset: Articulation = env.scene[asset_cfg.name]
     if len(asset_cfg.joint_ids) == 0:
         return torch.zeros(env.num_envs, device=env.device)
@@ -737,6 +783,81 @@ def feet_y_distance(env: DreameEnv) -> torch.Tensor:
     return y_distance_b * y_vel_flag
 
 
+def feet_x_distance(env: DreameEnv, cmd_threshold: float = 0.05) -> torch.Tensor:
+    """Penalize left/right foot fore-aft offset only for near-zero stand commands."""
+    leftfoot = env.robot.data.body_pos_w[:, env.feet_body_ids[0], :] - env.robot.data.root_link_pos_w[:, :]
+    rightfoot = env.robot.data.body_pos_w[:, env.feet_body_ids[1], :] - env.robot.data.root_link_pos_w[:, :]
+    root_quat = env.robot.data.root_link_quat_w[:, :]
+    leftfoot_b = math_utils.quat_apply(math_utils.quat_conjugate(root_quat), leftfoot)
+    rightfoot_b = math_utils.quat_apply(math_utils.quat_conjugate(root_quat), rightfoot)
+    x_offset = torch.abs(leftfoot_b[:, 0] - rightfoot_b[:, 0])
+    stand_cmd = torch.norm(env.command_generator.command[:, :3], dim=1) < cmd_threshold
+    return x_offset * stand_cmd.float()
+
+
+def lateral_feet_y_distance(env: DreameEnv, target_y_sep: float = 0.20, cmd_threshold: float = 0.25) -> torch.Tensor:
+    """Penalize lateral foot spacing collapse during non-trivial lateral commands."""
+    y_distance_b = compute_feet_y_distance_b(env, target_y_sep)
+    lateral_cmd = torch.abs(env.command_generator.command[:, 1]) > cmd_threshold
+    return y_distance_b * lateral_cmd.float()
+
+
+def lateral_outer_foot_lead_reward(
+    env: DreameEnv,
+    sensor_cfg: SceneEntityCfg,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    cmd_threshold: float = 0.25,
+    max_lateral_cmd: float = 1.5,
+    min_inner_contact_time: float = 0.02,
+    min_outer_lateral_vel: float = 0.05,
+    vel_sigma: float = 0.25,
+    min_y_sep: float = 0.12,
+    sep_margin: float = 0.06,
+) -> torch.Tensor:
+    """Reward lateral stepping with the outside foot swinging first.
+
+    Positive y command means leftward body-frame motion, so the left foot is outside.
+    Negative y command means rightward motion, so the right foot is outside.
+    """
+    asset: Articulation = env.scene[asset_cfg.name]
+    contact_sensor: ContactSensor = env.scene.sensors[sensor_cfg.name]
+
+    foot_body_ids = asset_cfg.body_ids[:2]
+    contact_body_ids = sensor_cfg.body_ids[:2]
+    rel_vel_w = asset.data.body_lin_vel_w[:, foot_body_ids, :] - asset.data.root_lin_vel_w[:, None, :]
+    root_quat = asset.data.root_link_quat_w[:, None, :].expand(-1, len(foot_body_ids), -1).reshape(-1, 4)
+    rel_vel_b = math_utils.quat_apply(
+        math_utils.quat_conjugate(root_quat), rel_vel_w.reshape(-1, 3)
+    ).reshape(env.num_envs, len(foot_body_ids), 3)
+
+    contact_time = contact_sensor.data.current_contact_time[:, contact_body_ids]
+    swing = contact_time <= 0.0
+    contact = contact_time > min_inner_contact_time
+
+    vy_cmd = env.command_generator.command[:, 1]
+    moving_left = vy_cmd > cmd_threshold
+    moving_right = vy_cmd < -cmd_threshold
+    active = moving_left | moving_right
+
+    # left foot is index 0, right foot is index 1 throughout the Z1 configs.
+    outer_swing = torch.where(moving_left, swing[:, 0], swing[:, 1])
+    inner_contact = torch.where(moving_left, contact[:, 1], contact[:, 0])
+    outer_lateral_vel = torch.where(moving_left, rel_vel_b[:, 0, 1], -rel_vel_b[:, 1, 1])
+
+    vel_deficit = torch.clamp(min_outer_lateral_vel - outer_lateral_vel, min=0.0)
+    vel_score = torch.exp(-torch.square(vel_deficit) / (vel_sigma**2))
+
+    _, _, _, y_sep = compute_feet_y_distance_parts(env, min_y_sep)
+    sep_score = torch.clamp((y_sep - min_y_sep) / max(sep_margin, 1.0e-6), min=0.0, max=1.0)
+    cmd_scale = torch.clamp(
+        (torch.abs(vy_cmd) - cmd_threshold) / max(max_lateral_cmd - cmd_threshold, 1.0e-6),
+        min=0.0,
+        max=1.0,
+    )
+
+    return outer_swing.float() * inner_contact.float() * vel_score * sep_score * cmd_scale * active.float()
+
+
 def stride_length_symmetry(env: DreameEnv, cmd_threshold: float = 0.2) -> torch.Tensor:
     """Penalize asymmetric left/right stride length in the body frame."""
     leftfoot = env.robot.data.body_pos_w[:, env.feet_body_ids[0], :] - env.robot.data.root_link_pos_w[:, :]
@@ -936,6 +1057,49 @@ def feet_clearance_swing_reward(
     return reward_sum.reshape(env.num_envs) * cmd_active.float()
 
 
+def phase_swing_foot_trajectory_reward(
+    env: DreameEnv,
+    sensor_cfg: SceneEntityCfg,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    delta_t: float = 0.03,
+    stance_height: float = 0.02,
+    apex_height: float = 0.11,
+    sigma: float = 0.04,
+    cmd_threshold: float = 0.1,
+) -> torch.Tensor:
+    """Reward foot height against a smooth phase-dependent swing trajectory."""
+    asset: Articulation = env.scene[asset_cfg.name]
+    feet_pos_z = asset.data.body_pos_w[:, asset_cfg.body_ids, 2]
+    height_scanner = env.scene.sensors.get("height_scanner", None)
+    if height_scanner is not None:
+        ground_heights = height_scanner.data.ray_hits_w[..., 2]
+        ground_height = torch.quantile(ground_heights, 0.2, dim=1, keepdim=True)
+    else:
+        ground_height = torch.zeros((env.num_envs, 1), device=feet_pos_z.device, dtype=feet_pos_z.dtype)
+    feet_height = feet_pos_z - ground_height
+
+    contact_sensor: ContactSensor = env.scene.sensors[sensor_cfg.name]
+    contact_time = contact_sensor.data.current_contact_time[:, sensor_cfg.body_ids]
+    swing_by_contact = contact_time <= 0.0
+
+    targets = []
+    weights = []
+    for i in range(feet_height.shape[1]):
+        phase = env.gait_phase[:, i]
+        air_ratio = torch.clamp(env.phase_ratio[:, i], min=1.0e-6)
+        swing_weight = gait_clock(phase, air_ratio, delta_t)[0]
+        swing_progress = torch.clamp(phase / air_ratio, min=0.0, max=1.0)
+        target = stance_height + apex_height * torch.sin(math.pi * swing_progress)
+        targets.append(target)
+        weights.append(swing_weight * swing_by_contact[:, i].float())
+
+    target_height = torch.stack(targets, dim=1)
+    swing_weight = torch.stack(weights, dim=1)
+    height_reward = torch.exp(-torch.square(feet_height - target_height) / sigma**2)
+    cmd_mag = torch.norm(env.command_generator.command[:, :2], dim=1) + torch.abs(env.command_generator.command[:, 2])
+    return torch.sum(height_reward * swing_weight, dim=1) * (cmd_mag > cmd_threshold).float()
+
+
 ##  test
 def feet_early_lift_reward(
     env: DreameEnv,
@@ -1049,7 +1213,7 @@ def torque_speed_constraint(
     Returns the sum across joints (mean would under-penalize multi-joint violations).
 
     NOTE: motor specs and gear ratios are parameterized via kwargs for easy tuning.
-    Replace the default values with actual XS actuator data before training.
+    Replace the default values with actual actuator data before training.
     """
     asset: Articulation = env.scene[asset_cfg.name]
     joint_vel = asset.data.joint_vel[:, asset_cfg.joint_ids]  # rad/s

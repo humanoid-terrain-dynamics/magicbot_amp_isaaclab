@@ -6,7 +6,7 @@ import torch
 
 
 def _build_joint_mirror(env) -> Tuple[torch.Tensor, torch.Tensor]:
-    # Prefer per-task policy joint order (e.g. Z2 has 31 DoF); fallback to legacy Z1 list.
+    # Prefer per-task policy joint order; fallback to the legacy Z1 list.
     names = env.cfg.robot.urdf_joint_names if env.cfg.robot.urdf_joint_names else env.URDF_JOINT_NAMES
     name_to_idx = {name: i for i, name in enumerate(names)}
     mirror_indices = []

@@ -1,10 +1,8 @@
 ﻿# MagicBot AMP IsaacLab
 
-This is the clean Z1/Z2/XS IsaacLab AMP training package extracted from the larger `AMP/` workspace. It keeps only the pieces needed to train and play the current IsaacLab tasks:
+This is the clean Z1 IsaacLab AMP training package extracted from the larger `AMP/` workspace. It keeps only the pieces needed to train, play, and evaluate the current Z1 task:
 
 - `walk_z1_omni_run`
-- `z2_walk`
-- `xs_run`
 
 The detailed migration guide lives in `docs/`. For a framework diagram of the IsaacLab training loop (data -> env -> runner -> play/export), see [`docs/architecture.md`](docs/architecture.md). Start with [`docs/README.md`](docs/README.md), then read [`docs/walkthroughs/one-real-run.md`](docs/walkthroughs/one-real-run.md) for the full training path.
 
@@ -23,8 +21,6 @@ Do not replace the vendored `rsl_rl/` with upstream `rsl_rl`; this copy contains
 
 ```bash
 python legged_lab/scripts/train.py --task=walk_z1_omni_run --headless --logger=tensorboard --num_envs=4096 --device cuda:0
-python legged_lab/scripts/train.py --task=z2_walk --headless --logger=tensorboard --num_envs=64 --device cuda:0
-python legged_lab/scripts/train.py --task=xs_run --headless --logger=tensorboard --num_envs=4096 --device cuda:0
 ```
 
 For a quick import/runtime smoke test, lower `--num_envs` to `8` and add `--max_iterations=1`.
@@ -50,28 +46,33 @@ python legged_lab/scripts/z1/sim2sim.py \
 
 This checkpoint was selected from the A100 `seed004d` run and won 5/6 local blind random-velocity gravel + push trials against seed003c.
 
+Seed004d sim2sim performance GIFs:
+
+| Command | Demo |
+| --- | --- |
+| `vx=2.5` | ![seed004d vx 2.5](checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/demo_gifs/seed004d_vx2p5.gif) |
+| `vy=-0.4` | ![seed004d vy -0.4](checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/demo_gifs/seed004d_vyneg0p4.gif) |
+| `wz=1.0` | ![seed004d wz 1.0](checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/demo_gifs/seed004d_wz1p0.gif) |
+| `vx=2.0, wz=-1.5` | ![seed004d vx 2.0 wz -1.5](checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/demo_gifs/seed004d_vx2p0_wzneg1p5.gif) |
+
 ## Kept Scope
 
-This repo keeps Z1/Z2/XS IsaacLab assets, AMP motion data, shared environment code, reward/terrain/sensor utilities, sim2sim helpers, and the vendored AMP `rsl_rl`. It intentionally excludes the old `AAAtmp/`, broad historical tasks, generated logs, exported ad hoc policies, and MuJoCo scratch artifacts from the source workspace.
+This repo keeps Z1 IsaacLab assets, AMP motion data, shared environment code, reward/terrain utilities, Z1 sim2sim helpers, and the vendored AMP `rsl_rl`. It intentionally excludes non-Z1 robot packages, external SDKs, generated logs, exported ad hoc policies, and MuJoCo scratch artifacts from the source workspace.
 
 ## Seeds
 
-Experimental reward/command variants per robot body live under `legged_lab/envs/dreame/seeds/` and are **not** registered by default (opt-in via `--extra_task_register`). Each `seedXXX_*` is one training experiment; `seed001`/`seed002` were removed.
+Experimental Z1 reward/command variants live under `legged_lab/envs/dreame/seeds/` and are **not** registered by default (opt-in via `--extra_task_register`). Each `seedXXX_*` is one training experiment; `seed001`/`seed002` were removed.
 
 | Seed | Body | Summary |
 |---|---|---|
 | `seed003_omni_idle20_prior23` | Z1 (23-DoF) | omni-run + ~20% idle reset (adds a stand-still branch) + AMP prior 2.3. **Best Z1 so far** — zero-command stands still, vx/wz track well; only gap is vy. Best ckpt `model_35700`. |
-| `seed004_omni_gravel` | Z1 | omni-run on gravel, **no idle** — weaker than seed003 (poor vy, zero-command jitter). |
-| `seed005_omni_gravel_penalty_on_vel_err` | Z1 | gravel + velocity-error penalty variant. |
-| `seed006_z2_highspeed_yawidle` | Z2 (31-DoF) | high-speed (vx up to 3.5) + idle20; adds cmd-error-l2 terms to fix base `z2_walk` arc-walk / lateral drift at vx≥2.0. |
-| `seed008_z1_omni_gravel_lateral_prior` | Z1 | gravel omni-run with additional lateral-prior AMP clips; opt-in ablation for `vy` behavior. |
-| `seed012_xs_stand20` | XS (15-DoF) | standing-ratio ablation: 20% standing envs + weighted idle-standing AMP prior, run curriculum capped at 8 m/s, TienKung AMP/PPO blend. |
-| `seed013_xs_stand10` | XS (15-DoF) | standing-ratio ablation: same recipe as seed012 with 10% standing envs / AMP prior. |
+| `seed003c` | Z1 (23-DoF) | flat continuation with anti-shuffle gait-contact and swing-clearance rewards. |
+| `seed004c` | Z1 (23-DoF) | gravel-terrain continuation of seed003c. |
+| `seed004d` | Z1 (23-DoF) | current sim2sim base model: gravel + better vx/vy tracking; best ckpt `model_11300`. |
+| `seed015_omni_wide_y_highturn_stance_mb3` | Z1 (23-DoF) | wide lateral command and high-turn stance experiment. |
 
-Per-body reward-weight comparisons (full tables + deltas vs baseline) live next to the seeds:
+Z1 reward-weight comparisons live next to the seeds:
 
-- [`REWARD_COMPARE_Z1.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_Z1.md) — seed003/004/005 vs `DreameZ1OmniRunRewardCfg`
-- [`REWARD_COMPARE_Z2.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_Z2.md) — seed006 vs base `z2_walk`
-- [`REWARD_COMPARE_XS.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_XS.md) — seed012/013 / base `XSRewardCfg`
+- [`REWARD_COMPARE_Z1.md`](legged_lab/envs/dreame/seeds/REWARD_COMPARE_Z1.md) — retained Z1 seeds vs `DreameZ1OmniRunRewardCfg`
 
 See also [`docs/references/task-seed-variants.md`](docs/references/task-seed-variants.md).

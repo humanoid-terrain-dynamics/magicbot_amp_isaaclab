@@ -6,7 +6,7 @@ REM  Usage (run from repo root magicbot_amp_isaaclab\):
 REM    legged_lab\scripts\z1\run_sim2sim.cmd <policy.pt> [vx vy wz]
 REM
 REM  Optional env vars (set before calling):
-REM    PROFILE   = unbounded | z2_walk   (default: unbounded)
+REM    PROFILE   = unbounded   (default: unbounded)
 REM    DURATION  = seconds                                    (default: 60)
 REM    EXTRA     = any extra flags, e.g. "--smoke 200 --headless"  (default: none)
 REM
