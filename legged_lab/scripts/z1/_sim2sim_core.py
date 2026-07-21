@@ -685,6 +685,14 @@ class MujocoAmpRunner:
             return np.array(self.data.qpos[0:3], dtype=np.float64)
         return np.array([0.0, 0.0, self._pelvis_z()], dtype=np.float64)
 
+    def _world_planar_velocity_in_heading_frame(self, vel_world_xy: np.ndarray) -> np.ndarray:
+        yaw = self._base_yaw()
+        c = float(np.cos(yaw))
+        s = float(np.sin(yaw))
+        vx = c * float(vel_world_xy[0]) + s * float(vel_world_xy[1])
+        vy = -s * float(vel_world_xy[0]) + c * float(vel_world_xy[1])
+        return np.array([vx, vy], dtype=np.float64)
+
     def _pelvis_height_above_terrain(self) -> float:
         base = self._base_position()
         return float(base[2] - self._terrain_height_at(float(base[0]), float(base[1])))
@@ -692,7 +700,8 @@ class MujocoAmpRunner:
     def _measured_velocity(self) -> np.ndarray:
         if self._free_dof_base is None:
             return np.zeros(3, dtype=np.float64)
-        vx_vy = np.array(self.data.qvel[self._free_dof_base:self._free_dof_base + 2], dtype=np.float64)
+        vel_world = np.array(self.data.qvel[self._free_dof_base:self._free_dof_base + 3], dtype=np.float64)
+        vx_vy = self._world_planar_velocity_in_heading_frame(vel_world[:2])
         wz = float(self.data.qvel[self._free_dof_base + 5])
         return np.array([vx_vy[0], vx_vy[1], wz], dtype=np.float64)
 
