@@ -17,6 +17,51 @@ cd rsl_rl && pip install -e .
 
 Do not replace the vendored `rsl_rl/` with upstream `rsl_rl`; this copy contains the AMP runner, motion loader, discriminator, and normalizer used by the checkpoints.
 
+## Newton Setup In China
+
+This repo is the Z1 training package, not the upstream IsaacLab `develop` tree that carries the new Newton backend. Keep this repo unchanged for the baseline task, and create a separate Newton-only IsaacLab workspace next to it.
+
+Validated path on A100 on **July 20, 2026**:
+
+```bash
+cd /data/pan-hh/isaac
+git clone --branch develop --depth 1 https://github.com/isaac-sim/IsaacLab.git IsaacLab-newton-only
+source /opt/miniconda3/etc/profile.d/conda.sh
+conda create -y -p /data/pan-hh/isaac/IsaacLab-newton-only/env_newton python=3.12
+conda activate /data/pan-hh/isaac/IsaacLab-newton-only/env_newton
+cd /data/pan-hh/isaac/IsaacLab-newton-only
+export PATH=/home/pan-hh/.local/bin:/usr/local/bin:/usr/bin:/bin:/opt/miniconda3/bin
+export UV_LINK_MODE=copy
+export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+export UV_HTTP_TIMEOUT=120
+export UV_HTTP_RETRIES=8
+./isaaclab.sh -i "newton,rl[rsl-rl]"
+```
+
+Notes:
+
+- No HTTP proxy was required on the validated A100 setup; the practical speedup came from using the Tsinghua PyPI mirror through `UV_DEFAULT_INDEX`.
+- Keep IsaacLab's own NVIDIA / PyTorch indexes from `pyproject.toml`; do not replace them with a single mirror URL.
+- If the environment is named `env_newton` instead of `env_isaaclab`, you **must** `conda activate` it before calling `./isaaclab.sh`. Otherwise the wrapper falls back to `python3`.
+
+Minimal Newton smoke after install:
+
+```bash
+cd /data/pan-hh/isaac/IsaacLab-newton-only
+source /opt/miniconda3/etc/profile.d/conda.sh
+conda activate /data/pan-hh/isaac/IsaacLab-newton-only/env_newton
+export CUDA_VISIBLE_DEVICES=3
+./isaaclab.sh train --rl_library rsl_rl --task Isaac-Cartpole-Direct --num_envs 16 --max_iterations 10 physics=newton_mjwarp
+```
+
+This smoke was validated successfully on **July 20, 2026** and produced real IsaacLab Newton training iterations plus `model_0.pt` / `model_9.pt` in:
+
+```bash
+/data/pan-hh/isaac/IsaacLab-newton-only/logs/rsl_rl/cartpole_direct/
+```
+
+Use this Newton-only workspace as the branch for the future trampoline port. Do not mix it into the current baseline Z1 training tree.
+
 ## Train
 
 ```bash
@@ -70,6 +115,12 @@ Experimental Z1 reward/command variants live under `legged_lab/envs/dreame/seeds
 | `seed004c` | Z1 (23-DoF) | gravel-terrain continuation of seed003c. |
 | `seed004d` | Z1 (23-DoF) | current sim2sim base model: gravel + better vx/vy tracking; best ckpt `model_11300`. |
 | `seed015_omni_wide_y_highturn_stance_mb3` | Z1 (23-DoF) | wide lateral command and high-turn stance experiment. |
+
+### Seed inheritance
+
+![Z1 seed inheritance](docs/references/z1_seed_inheritance.svg)
+
+`seed004d` subclasses `Seed003` directly — its `inherit_c` name is conceptual, not a Python parent. `seed004g` = `seed004e` ∪ `seed004f`.
 
 Z1 reward-weight comparisons live next to the seeds:
 

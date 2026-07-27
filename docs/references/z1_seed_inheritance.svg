@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 480" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+  <title>Z1 seed inheritance (EnvCfg class lineage)</title>
+  <desc>Inheritance tree of Z1 omni-run seed env configs: Seed003 branches to seed003c (to seed004c) and seed004d; seed004d forks to seed004e, seed004f, seed004g (= e union f).</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <!-- title -->
+  <text x="500" y="30" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a">Z1 Seed Inheritance — EnvCfg class lineage</text>
+
+  <!-- edges (parent bottom -> child top) -->
+  <g stroke="#94a3b8" stroke-width="2" fill="none" stroke-linecap="round">
+    <line x1="386" y1="112" x2="140" y2="183" marker-end="url(#arrow)"/>
+    <line x1="386" y1="112" x2="633" y2="183" marker-end="url(#arrow)"/>
+    <line x1="140" y1="247" x2="140" y2="338" marker-end="url(#arrow)"/>
+    <line x1="633" y1="247" x2="410" y2="338" marker-end="url(#arrow)"/>
+    <line x1="633" y1="247" x2="630" y2="338" marker-end="url(#arrow)"/>
+    <line x1="633" y1="247" x2="860" y2="338" marker-end="url(#arrow)"/>
+  </g>
+
+  <!-- Seed003 (root) -->
+  <g>
+    <rect x="291" y="48" width="190" height="64" rx="10" ry="10" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <text x="386" y="78" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">Seed003</text>
+    <text x="386" y="98" text-anchor="middle" font-size="12" fill="#334155">Idle20 · Prior23 · gravel base</text>
+  </g>
+
+  <!-- seed003c -->
+  <g>
+    <rect x="45" y="183" width="190" height="64" rx="10" ry="10" fill="#d1fae5" stroke="#059669" stroke-width="2"/>
+    <text x="140" y="213" text-anchor="middle" font-size="18" font-weight="700" fill="#064e3b">seed003c</text>
+    <text x="140" y="233" text-anchor="middle" font-size="12" fill="#334155">anti-shuffle gait + swing clearance</text>
+  </g>
+
+  <!-- seed004d -->
+  <g>
+    <rect x="538" y="183" width="190" height="64" rx="10" ry="10" fill="#fde68a" stroke="#d97706" stroke-width="2.5"/>
+    <text x="633" y="213" text-anchor="middle" font-size="18" font-weight="700" fill="#7c2d12">seed004d</text>
+    <text x="633" y="233" text-anchor="middle" font-size="12" fill="#334155">+ terrain · better vx (sim2sim base)</text>
+  </g>
+
+  <!-- seed004c -->
+  <g>
+    <rect x="45" y="338" width="190" height="64" rx="10" ry="10" fill="#d1fae5" stroke="#059669" stroke-width="2"/>
+    <text x="140" y="368" text-anchor="middle" font-size="18" font-weight="700" fill="#064e3b">seed004c</text>
+    <text x="140" y="388" text-anchor="middle" font-size="12" fill="#334155">+ gravel terrain</text>
+  </g>
+
+  <!-- seed004e -->
+  <g>
+    <rect x="315" y="338" width="190" height="64" rx="10" ry="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+    <text x="410" y="368" text-anchor="middle" font-size="18" font-weight="700" fill="#7c2d12">seed004e</text>
+    <text x="410" y="388" text-anchor="middle" font-size="12" fill="#334155">+ better vy · tighter push</text>
+  </g>
+
+  <!-- seed004f -->
+  <g>
+    <rect x="535" y="338" width="190" height="64" rx="10" ry="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+    <text x="630" y="368" text-anchor="middle" font-size="18" font-weight="700" fill="#7c2d12">seed004f</text>
+    <text x="630" y="388" text-anchor="middle" font-size="12" fill="#334155">+ better vy · feet stance</text>
+  </g>
+
+  <!-- seed004g (e ∪ f, highlighted) -->
+  <g>
+    <rect x="765" y="338" width="190" height="64" rx="10" ry="10" fill="#fecaca" stroke="#dc2626" stroke-width="2.5"/>
+    <text x="860" y="368" text-anchor="middle" font-size="18" font-weight="700" fill="#7f1d1d">seed004g</text>
+    <text x="860" y="388" text-anchor="middle" font-size="12" fill="#334155">= e ∪ f · vy+push+stance</text>
+  </g>
+
+  <!-- footnote -->
+  <text x="500" y="445" text-anchor="middle" font-size="11" font-style="italic" fill="#64748b">seed004d subclasses Seed003 directly — its “inherit_c” name is conceptual, not a class parent. · seed004g = seed004e ∪ seed004f.</text>
+</svg>
