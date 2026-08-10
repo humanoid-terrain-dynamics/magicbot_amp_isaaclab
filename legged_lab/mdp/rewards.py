@@ -43,26 +43,113 @@ def track_lin_vel_xy_yaw_frame_exp(
     return torch.exp(-lin_vel_error / std**2)
 
 
-# def track_lin_vel_xy_yaw_frame_exp_cmd_weighted(
-#     env: BaseEnv | DreameEnv,
-#     std: float,
-#     ref_cmd_norm: float,
-#     asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
-# ) -> torch.Tensor:
-#     """与 ``track_lin_vel_xy_yaw_frame_exp`` 相同误差核，再乘以 ``min(||cmd_xy||/ref_cmd_norm, 1)``。
+def track_lin_vel_xy_yaw_frame_exp_cmd_weighted(
+    env: BaseEnv | DreameEnv,
+    std: float,
+    ref_cmd_norm: float,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """与 ``track_lin_vel_xy_yaw_frame_exp`` 相同误差核，再乘以 ``min(||cmd_xy||/ref_cmd_norm, 1)``。
 
-#     命令接近 0,站立采样,时该项接近 0,避免「不动却拿满线速度跟踪分」,命令越大,跟踪好的回报越高。
-#     """
-#     asset: Articulation = env.scene[asset_cfg.name]
-#     cmd_xy = env.command_generator.command[:, :2]
-#     vel_yaw = math_utils.quat_rotate_inverse(
-#         math_utils.yaw_quat(asset.data.root_quat_w), asset.data.root_lin_vel_w[:, :3]
-#     )
-#     lin_vel_error = torch.sum(torch.square(cmd_xy - vel_yaw[:, :2]), dim=1)
-#     exp_r = torch.exp(-lin_vel_error / std**2)
-#     cmd_norm = torch.norm(cmd_xy, dim=1)
-#     w = torch.clamp(cmd_norm / ref_cmd_norm, max=1.0)
-#     return exp_r * w
+    命令接近 0,站立采样,时该项接近 0,避免「不动却拿满线速度跟踪分」,命令越大,跟踪好的回报越高。
+    """
+    asset: Articulation = env.scene[asset_cfg.name]
+    cmd_xy = env.command_generator.command[:, :2]
+    vel_yaw = math_utils.quat_rotate_inverse(
+        math_utils.yaw_quat(asset.data.root_quat_w), asset.data.root_lin_vel_w[:, :3]
+    )
+    lin_vel_error = torch.sum(torch.square(cmd_xy - vel_yaw[:, :2]), dim=1)
+    exp_r = torch.exp(-lin_vel_error / std**2)
+    cmd_norm = torch.norm(cmd_xy, dim=1)
+    w = torch.clamp(cmd_norm / ref_cmd_norm, max=1.0)
+    return exp_r * w
+
+def track_lin_vel_xy_yaw_frame_exp_cmd_weighted_rel_err_gated(
+    env: BaseEnv | DreameEnv,
+    std: float,
+    ref_cmd_norm: float,
+    gate: float = 0.1,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """cmd-weighted + Method C composite xy-velocity tracking (``_a`` seeds only).
+
+    Method C (see ``AAAtmp/confict_gait_cyle/Method_C_err_n_clamp.md``) replaces the
+    absolute-error kernel with a *relative* error so the reward is dimensionless in speed:
+    ``rel_err = ||cmd_xy - vel_xy|| / max(||cmd_xy||, eps)``, plus a hard command gate
+    ``1[||cmd_xy|| > gate]`` that zeroes the whole term while standing (no more
+    "stand-still still earns track reward" free-rider). On top of that, the cmd-weighted
+    soft scale ``min(||cmd_xy||/ref_cmd_norm, 1)`` keeps the reward growing with command
+    magnitude:
+
+        r = exp(-rel_err^2 / std^2) * 1[||cmd_xy|| > gate] * min(||cmd_xy||/ref_cmd_norm, 1)
+
+    Only the ``_a`` tracking row uses this; the upstream ``track_lin_vel_xy_yaw_frame_exp``
+    is left untouched as the control.
+    """
+    asset: Articulation = env.scene[asset_cfg.name]
+    cmd_xy = env.command_generator.command[:, :2]
+    vel_yaw = math_utils.quat_rotate_inverse(
+        math_utils.yaw_quat(asset.data.root_quat_w), asset.data.root_lin_vel_w[:, :3]
+    )
+    vel_xy = vel_yaw[:, :2]
+    rel_err = torch.norm(cmd_xy - vel_xy, dim=1) / torch.clamp(torch.norm(cmd_xy, dim=1), min=1e-6)
+    exp_r = torch.exp(-rel_err**2 / std**2)
+    cmd_norm = torch.norm(cmd_xy, dim=1)
+    active = (cmd_norm > gate).float()
+    w = torch.clamp(cmd_norm / ref_cmd_norm, max=1.0)
+    return exp_r * active * w
+
+
+def track_lin_vel_x_yaw_frame_exp_rel_err_gated(
+    env: BaseEnv | DreameEnv,
+    std: float,
+    ref_cmd_norm: float,
+    gate: float = 0.1,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Method C forward (x) velocity tracking, independent from lateral (``_b`` seeds only).
+
+    Split of ``track_lin_vel_xy_yaw_frame_exp_rel_err_gated``: per-axis relative error
+    ``|cmd_x - vel_x| / max(|cmd_x|, eps)`` (so each axis's kernel is dimensionless in
+    that axis's speed), a per-axis hard gate ``1[|cmd_x| > gate]``, and the cmd-weighted
+    soft scale ``min(|cmd_x|/ref_cmd_norm, 1)``. Used by the ``_b`` split x/y row.
+    """
+    asset: Articulation = env.scene[asset_cfg.name]
+    cmd_x = env.command_generator.command[:, 0]
+    vel_yaw = math_utils.quat_rotate_inverse(
+        math_utils.yaw_quat(asset.data.root_quat_w), asset.data.root_lin_vel_w[:, :3]
+    )
+    vel_x = vel_yaw[:, 0]
+    rel_err = torch.abs(cmd_x - vel_x) / torch.clamp(torch.abs(cmd_x), min=1e-6)
+    exp_r = torch.exp(-rel_err**2 / std**2)
+    active = (torch.abs(cmd_x) > gate).float()
+    w = torch.clamp(torch.abs(cmd_x) / ref_cmd_norm, max=1.0)
+    return exp_r * active * w
+
+
+def track_lin_vel_y_yaw_frame_exp_rel_err_gated(
+    env: BaseEnv | DreameEnv,
+    std: float,
+    ref_cmd_norm: float,
+    gate: float = 0.1,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Method C lateral (y) velocity tracking, independent from forward (``_b`` seeds only).
+
+    Mirror of ``track_lin_vel_x_yaw_frame_exp_rel_err_gated`` on the y axis.
+    """
+    asset: Articulation = env.scene[asset_cfg.name]
+    cmd_y = env.command_generator.command[:, 1]
+    vel_yaw = math_utils.quat_rotate_inverse(
+        math_utils.yaw_quat(asset.data.root_quat_w), asset.data.root_lin_vel_w[:, :3]
+    )
+    vel_y = vel_yaw[:, 1]
+    rel_err = torch.abs(cmd_y - vel_y) / torch.clamp(torch.abs(cmd_y), min=1e-6)
+    exp_r = torch.exp(-rel_err**2 / std**2)
+    active = (torch.abs(cmd_y) > gate).float()
+    w = torch.clamp(torch.abs(cmd_y) / ref_cmd_norm, max=1.0)
+    return exp_r * active * w
+
 
 ##  跟踪绕z轴的角速度（转向）
 def track_ang_vel_z_world_exp(
@@ -485,6 +572,7 @@ def joint_default_when_still(env: BaseEnv | DreameEnv, asset_cfg: SceneEntityCfg
         torch.norm(env.command_generator.command[:, :2], dim=1) + torch.abs(env.command_generator.command[:, 2])
     ) < 0.1
     return torch.sum(torch.square(angle) * 40.0, dim=1) * zero_flag
+
 
 ##  检测脚是否“撞击/绊倒”,某只脚受到的xy水平冲击力，远大于竖直支撑力z
 def feet_stumble(env: BaseEnv | DreameEnv, sensor_cfg: SceneEntityCfg) -> torch.Tensor:

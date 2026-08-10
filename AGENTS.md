@@ -37,6 +37,18 @@ Keep pulled checkpoints and their local evaluation artifacts together under
 and motion-prior candidate scratch data should be placed in a named subdirectory of the
 owning checkpoint folder instead of a top-level scratch artifact directory.
 
+## Runtime Baseline
+
+The verified training runtime is **Isaac Sim 4.5.0** (`4.5.0-rc.36+release.19112.f59b3005`)
+with **Isaac Lab 2.1.0**. This is the only supported runtime for current Z1 training,
+including seed005d. Do not change training code to support Isaac Sim 5.1.0.0 or a different
+Isaac Lab release unless that migration is explicitly requested and isolated from the 4.5/2.1
+path. See `AAAtmp/IsaacSim_5_adaptive/README.md` for deferred 5.1 compatibility notes.
+
+On a shared GPU host, inspect GPU availability and pin physical devices with
+`CUDA_VISIBLE_DEVICES`. After pinning, use the process-local index for `--device`; for example,
+`CUDA_VISIBLE_DEVICES=3 ... --device cuda:0` selects physical GPU 3.
+
 ## Commands
 
 Use an existing IsaacLab / IsaacSim Python environment, then install both editable packages:

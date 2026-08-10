@@ -44,6 +44,12 @@ wandb/
 !/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/demo_gifs/README.md
 !/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/demo_gifs/*.gif
 
+# Seed007_a (8/10 ablation, cmd-weighted Method C): flattened, only the model .pt is uploaded.
+!/checkpoints/8_10_albations/
+!/checkpoints/8_10_albations/README.md
+!/checkpoints/8_10_albations/observation_0810_ablation_6_seeds.md
+!/checkpoints/8_10_albations/model_7000.pt
+
 # --- Runtime outputs (sim2sim / viewer logs & recordings) ---
 outputs/
 *.out.log
@@ -59,6 +65,9 @@ magicbot-XS_*.zip
 *.doc
 *.docx
 repo-docs/sim2real/*.md
+
+# --- Local docs (local-only working notes, not for the public GitHub upstream) ---
+/docs/
 
 # --- USD assets (large; kept out of git, load from local/server asset store) ---
 *.usd

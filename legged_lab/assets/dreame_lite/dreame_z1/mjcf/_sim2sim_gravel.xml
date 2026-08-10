@@ -9,7 +9,7 @@
   <option integrator="implicit"/>
 
   <asset>
-    <hfield name="gravel" nrow="341" ncol="821" size="41.0000 17.0000 0.3350 0.1000" file="D:/Desktop_Files/humanoid-terrain-dynamics/magicbot_amp_isaaclab/checkpoints/walk_z1_omni_run_seed005_omni_gravel_penalty_on_vel_err/terrain/gravel.hfd"/>
+    <hfield name="gravel" nrow="341" ncol="821" size="41.0000 17.0000 0.9611 0.1000" file="D:/Users/20174/Downloads/magicbot_amp_isaaclab/checkpoints/sim2sim_terrain/mjlab_gravel/gravel.hfd"/>
     <texture type="skybox" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0" width="512" height="512" />
     <texture name="texplane" type="2d" builtin="checker" rgb1=".2 .3 .4" rgb2=".1 0.15 0.2" width="512" height="512" mark="cross" markrgb=".8 .8 .8" />
     <material name="matplane" reflectance="0.3" texture="texplane" texrepeat="1 1" texuniform="true" />
@@ -41,7 +41,7 @@
   </asset>
 
   <worldbody>
-    <geom name="gravel_floor" type="hfield" hfield="gravel" pos="0.0000 0.0000 0.0000" friction="1.2 0.02 0.001" rgba="0.55 0.5 0.45 1"/>
+    <geom name="gravel_floor" type="hfield" hfield="gravel" pos="0.0000 0.0000 -0.4805" friction="1.2 0.02 0.001" rgba="0.55 0.5 0.45 1"/>
     <body name="pelvis"  pos="0 0 0.73">
       <inertial pos="0.0001 0 0.0044" quat="0.707107 0.707107 0 0" mass="3.4083" diaginertia="0.0095 0.0094 0.0056"/>
       <joint name="floating_base" type="free"/>

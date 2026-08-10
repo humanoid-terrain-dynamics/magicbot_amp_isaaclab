@@ -44,6 +44,7 @@ import re
 import struct
 import sys
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
@@ -166,9 +167,27 @@ class RobotConfig:
     tau_limit: np.ndarray         # policy order
     base_z: float
     # gait
-    gait_air_ratio: Tuple[float, float] = (0.38, 0.38)
+    gait_air_ratio: Tuple[float, float] = (0.5, 0.5)
     gait_phase_offset: Tuple[float, float] = (0.38, 0.88)
-    gait_cycle: float = 0.85
+    gait_cycle: float = 1.0
+    low_speed_threshold: float = 0.1
+    # closed-loop event-reset gait (mirrors legged_lab seed006d event_reset_gait_env.py).
+    # When enabled, each foot's gait_phase snaps to (stance_phase_threshold + reset_eps) on its
+    # real touchdown (contact force > contact_threshold), so the beat is anchored to actual
+    # landings instead of the drifting open-loop clock. Default off => open-loop unchanged.
+    gait_event_reset: bool = False
+    stance_phase_threshold: float = 0.5
+    reset_eps: float = 0.02
+    contact_threshold: float = 5.0
+    # Command-adaptive stride period (mirrors legged_lab seed006e/006f adaptive_event_gait_env.py).
+    # When enabled, gait_cycle follows cmd speed as clamp(step_len/speed, gait_cycle_min,
+    # gait_cycle_max) on a continuous per-step phase clock, so the beat speeds up for fast
+    # commands and slows for slow ones. Off => fixed gait_cycle open-loop. Note: the obs
+    # contract is unchanged — only the phase-clock algorithm changes.
+    gait_cycle_adaptive: bool = False
+    step_len: float = 0.6
+    gait_cycle_min: float = 0.4
+    gait_cycle_max: float = 1.0
     # sim
     dt: float = 0.005
     decimation: int = 4
@@ -338,16 +357,34 @@ class MujocoAmpRunner:
         self.model.opt.timestep = self.cfg.dt
         self.data = mujoco.MjData(self.model)
         self._build_joint_maps()
+        self._build_foot_geom_side_map()
 
         self.dt_control = self.cfg.decimation * self.cfg.dt  # policy Hz period
         self.action = np.zeros(self.num_action, dtype=np.float64)
         self.command_vel = np.array(self.cfg.command_init, dtype=np.float64)
         self.paused = False
+        self.camera_follow = False        # M toggles: re-center the interactive viewer on the base each frame
+        self.reset_requested = False      # set by the viewer key-callback thread; consumed by the main loop
+        self._cmd_requests: list[tuple[int, float]] = []  # (axis, delta) or (-1, 0)=stop, queued by key thread
         self.episode_step = 0
         self.gait_phase = np.zeros(2)
         self.phase_ratio = np.array(self.cfg.gait_air_ratio, dtype=np.float64)
         self.phase_offset = np.array(self.cfg.gait_phase_offset, dtype=np.float64)
         self.obs_history = np.zeros(self.actor_in_dim, dtype=np.float32)
+        # closed-loop event-reset gait caches (lazy-init so open-loop runs never touch them)
+        self._prev_foot_contact = np.zeros(2, dtype=bool)
+        self._gait_event_clock = np.zeros(2, dtype=np.float64)
+        # foot-contact measured spontaneous gait (independent of the open/event-reset clock)
+        self._meas_prev_contact = np.zeros(2, dtype=bool)
+        self._meas_last_touchdown = np.array([-1e9, -1e9], dtype=np.float64)  # sim-time of last accepted touchdown
+        self._meas_periods = [deque(maxlen=6), deque(maxlen=6)]  # recent per-foot step periods
+        self.measured_gait_cycle: Optional[float] = None  # combined estimate (s); None until enough touchdowns
+        self.measured_gait_freq: Optional[float] = None   # 1 / cycle (Hz)
+        # command-adaptive continuous phase clock (seed006e/006f); only advanced when adaptive
+        self._gait_phase_clock = 0.0
+        # live gait readout (used by overlays): the effective stride period this step + mode
+        self.current_gait_cycle = float(self.cfg.gait_cycle)
+        self.gait_mode = "adaptive" if self.cfg.gait_cycle_adaptive else "static"
 
         # reset to default pose
         self.data.qvel[:] = 0.0
@@ -506,6 +543,21 @@ class MujocoAmpRunner:
             return 0.0
         return self._sample_hfield_height(self._terrain_hfd_path, self._terrain_data, x, y)
 
+    @staticmethod
+    def _inject_floor_reference_lines(xml_text: str) -> str:
+        """Add a visual, non-colliding cross centered on the world-frame origin."""
+        lines = (
+            '    <geom name="origin_line_x" type="box" pos="0 0 0.002" '
+            'size="5.0 0.006 0.002" rgba="0.95 0.15 0.05 1" contype="0" conaffinity="0"/>\n'
+            '    <geom name="origin_line_y" type="box" pos="0 0 0.002" '
+            'size="0.006 5.0 0.002" rgba="0.15 0.45 0.95 1" contype="0" conaffinity="0"/>\n'
+        )
+        if "name=\"origin_line_x\"" in xml_text:
+            return xml_text
+        if "<worldbody>" not in xml_text:
+            raise RuntimeError("robot MJCF has no <worldbody>")
+        return xml_text.replace("<worldbody>", "<worldbody>\n" + lines, 1)
+
     def _load_model_with_terrain(self) -> Tuple["mujoco.MjModel", np.ndarray]:
         """Load the robot MJCF; for gravel, swap the flat floor for the exported gravel mesh set.
 
@@ -513,7 +565,11 @@ class MujocoAmpRunner:
         xy with ``z = origin_z + base_z`` for the chosen gravel level.
         """
         if self.terrain == "plane":
-            model = mujoco.MjModel.from_xml_path(self.model_path)
+            xml_text = Path(self.model_path).read_text(encoding="utf-8")
+            xml_text = self._inject_floor_reference_lines(xml_text)
+            tmp_xml = Path(self.model_path).with_name("_sim2sim_plane.xml")
+            tmp_xml.write_text(xml_text, encoding="utf-8")
+            model = mujoco.MjModel.from_xml_path(str(tmp_xml))
             return model, np.array([0.0, 0.0, self.cfg.base_z], dtype=np.float64)
         if self.terrain != "gravel":
             raise ValueError(f"unknown terrain '{self.terrain}'; use 'plane' or 'gravel'")
@@ -544,6 +600,15 @@ class MujocoAmpRunner:
         self.gait_phase[:] = 0.0
         self.phase_ratio = np.array(self.cfg.gait_air_ratio, dtype=np.float64)
         self.phase_offset = np.array(self.cfg.gait_phase_offset, dtype=np.float64)
+        self._prev_foot_contact[:] = False
+        self._gait_event_clock[:] = 0.0
+        self._gait_phase_clock = 0.0
+        self._meas_prev_contact[:] = False
+        self._meas_last_touchdown[:] = -1e9
+        self._meas_periods[0].clear()
+        self._meas_periods[1].clear()
+        self.measured_gait_cycle = None
+        self.measured_gait_freq = None
         self.obs_history[:] = 0.0
         self.data.qvel[:] = 0.0
         self.data.qpos[7:] = 0.0
@@ -669,9 +734,110 @@ class MujocoAmpRunner:
         self.data.ctrl[self._actuator_id_policy] = tau
 
     def _update_gait(self) -> None:
-        t = self.episode_step * self.dt_control / self.cfg.gait_cycle
-        self.gait_phase[0] = (t + self.phase_offset[0]) % 1.0
-        self.gait_phase[1] = (t + self.phase_offset[1]) % 1.0
+        # ---- stride period: adaptive per command speed, or fixed cfg cycle ----
+        command_magnitude = float(np.linalg.norm(self.command_vel[:2]) + abs(self.command_vel[2]))
+        if self.cfg.gait_cycle_adaptive:
+            speed = max(command_magnitude, 1e-3)
+            target_cycle = float(np.clip(self.cfg.step_len / speed,
+                                         self.cfg.gait_cycle_min, self.cfg.gait_cycle_max))
+            gait_cycle = self.cfg.gait_cycle_max if command_magnitude < self.cfg.low_speed_threshold else target_cycle
+        else:
+            gait_cycle = self.cfg.gait_cycle
+
+        self.current_gait_cycle = float(gait_cycle)
+
+        # ---- continuous base clock (valid under a time-varying adaptive cycle) ----
+        # Mirrors AdaptiveEventGaitDreameEnv: gait_phase_clock += dt_control / gait_cycle.
+        # For a constant cycle this matches the upstream absolute-time formula.
+        self._gait_phase_clock = (self._gait_phase_clock + self.dt_control / gait_cycle) % 1.0
+        phase_base = self._gait_phase_clock
+        prev_phase = (phase_base + self.phase_offset) % 1.0  # per-foot pre-correction phase
+        self.gait_phase[:] = prev_phase
+
+        if self.cfg.gait_event_reset:
+            contact = self._foot_contact_forces() > self.cfg.contact_threshold  # (2,) bool
+            rising_edge = contact & ~self._prev_foot_contact
+            self._prev_foot_contact = contact.copy()
+            if rising_edge.any():
+                target = (self.cfg.stance_phase_threshold + self.cfg.reset_eps) % 1.0
+                corr = (target - prev_phase) % 1.0
+                corr = np.where(rising_edge, corr, 0.0)
+                self._gait_event_clock = (self._gait_event_clock + corr) % 1.0
+            clock = (phase_base + self._gait_event_clock) % 1.0
+            self.gait_phase[:] = (clock + self.phase_offset) % 1.0
+
+        self.phase_ratio[:] = self.cfg.gait_air_ratio
+        if command_magnitude < self.cfg.low_speed_threshold:
+            self.gait_phase[:] = 0.0
+            self.phase_ratio[:] = 0.0
+
+    def _update_measured_gait(self, sim_t: float) -> None:
+        """Measure the **actual spontaneous gait cycle** from real foot touchdowns.
+
+        A per-foot touchdown-to-touchdown interval is one full gait cycle (phase offsets
+        cancel), so this is the cadence the policy really walks at, independent of the
+        prescribed static/adaptive ``gait_cycle`` clock. Rising edge of contact force
+        (``cfrc_int`` world-z on the ankle-roll foot bodies, same sensor as the training
+        env) > ``contact_threshold`` is a touchdown. Bounce events and implausible
+        intervals are rejected via a per-foot debounce + [0.2, 3.0] s window; per-foot
+        medians (robust to outliers) are averaged into ``measured_gait_cycle``.
+        """
+        forces = self._foot_contact_forces()
+        contact = forces > self.cfg.contact_threshold
+        rising = contact & ~self._meas_prev_contact
+        for i in (0, 1):
+            if rising[i]:
+                dt = sim_t - self._meas_last_touchdown[i]
+                if dt >= 0.15:  # debounce: ignore touchdown bounce
+                    if 0.2 <= dt <= 3.0:  # plausible per-foot step period
+                        self._meas_periods[i].append(dt)
+                    self._meas_last_touchdown[i] = sim_t
+        self._meas_prev_contact = contact.copy()
+        meds = [float(np.median(q)) for q in self._meas_periods if q]
+        if meds:
+            self.measured_gait_cycle = float(np.mean(meds))
+            self.measured_gait_freq = 1.0 / self.measured_gait_cycle
+        else:
+            self.measured_gait_cycle = None
+            self.measured_gait_freq = None
+
+    def _build_foot_geom_side_map(self) -> None:
+        """geom id -> (0=left, 1=right) for collidable foot geoms on the ankle-roll bodies.
+
+        Used by ``_foot_contact_forces`` to attribute MuJoCo contact forces to a foot side.
+        Only geoms that can actually collide (``contype != 0``) are mapped.
+        """
+        self._foot_geom_side: dict[int, int] = {}
+        side_names = {0: "left_ankle_roll_link", 1: "right_ankle_roll_link"}
+        for gid in range(self.model.ngeom):
+            bname = mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_BODY, int(self.model.geom_bodyid[gid]))
+            for side, name in side_names.items():
+                if bname == name and int(self.model.geom_contype[gid]) != 0:
+                    self._foot_geom_side[gid] = side
+
+    def _foot_contact_forces(self) -> np.ndarray:
+        """Return per-foot world-normal contact force (2,) for left/right ankle-roll feet.
+
+        Sums the absolute normal force (via ``mj_contactForce``, which gives the force in the
+        contact frame whose z is the contact normal) over every active contact touching a
+        collidable foot geom. This matches the training env's ``contact_sensor.net_forces_w
+        [:, feet_ids, 2]`` (rewards.py gait_feet_contact_number). ``cfrc_int`` is the joint
+        constraint force and is inert for this contact — use contact-force integration.
+        """
+        forces = np.zeros(2, dtype=np.float64)
+        if self.data is None or self.model is None:
+            return forces
+        f = np.zeros(6)
+        for k in range(self.data.ncon):
+            c = self.data.contact[k]
+            side = self._foot_geom_side.get(c.geom1)
+            if side is None:
+                side = self._foot_geom_side.get(c.geom2)
+            if side is None:
+                continue
+            mujoco.mj_contactForce(self.model, self.data, k, f)
+            forces[side] += abs(float(f[2]))
+        return forces
 
     def _pelvis_z(self) -> float:
         # pelvis free-joint qpos z
@@ -773,6 +939,16 @@ class MujocoAmpRunner:
         base = self._base_position()
         cam.lookat[:] = np.array([base[0], base[1], base[2] + 0.15], dtype=np.float64)
 
+    def _sync_follow_camera(self, cam: mujoco.MjvCamera) -> None:
+        """Copy the follow-camera's pose onto the interactive viewer camera (M toggle).
+
+        Only the lookat is re-centered every frame so the user's chosen distance /
+        elevation / azimuth (and any manual orbit) are preserved; the angle is kept in
+        world frame, so on steep gravel the view does not tumble with the base.
+        """
+        base = self._base_position()
+        cam.lookat[:] = np.array([base[0], base[1], base[2] + 0.15], dtype=np.float64)
+
     def _save_headless_video(self, frames: list[np.ndarray], path: str, fps: float) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         if _save_with_imageio(frames, path, fps) or _save_with_cv2(frames, path, fps):
@@ -811,6 +987,12 @@ class MujocoAmpRunner:
         start_pos = self._base_position()
         push_event_ids: set[int] = set()
         while self.episode_step < max_steps:
+            if self.reset_requested:
+                self.reset_requested = False
+                self._reset_sim_state(clear_command=True)
+            if self._drain_cmd_requests():
+                print(f"\r[sim2sim] {self._fmt_cmd()} | {self._fmt_measured_velocity()}                    ",
+                      end="", flush=True)
             sim_t = self.episode_step * self.dt_control
             if (
                 zero_command_after is not None
@@ -826,6 +1008,8 @@ class MujocoAmpRunner:
                     print("\n[sim2sim] viewer window closed - exiting.")
                     break
                 viewer.set_texts(self._overlay_texts())
+                if self.camera_follow:
+                    self._sync_follow_camera(viewer.cam)
                 viewer.sync()
                 time.sleep(self.dt_control)
                 continue
@@ -851,6 +1035,8 @@ class MujocoAmpRunner:
                     print("\n[sim2sim] viewer window closed — exiting.")
                     break
                 viewer.set_texts(self._overlay_texts())
+                if self.camera_follow:
+                    self._sync_follow_camera(viewer.cam)
                 viewer.sync()
             if renderer is not None and render_camera is not None:
                 self._update_follow_camera(render_camera)
@@ -858,6 +1044,7 @@ class MujocoAmpRunner:
                 video_frames.append(np.ascontiguousarray(renderer.render()))
             self.episode_step += 1
             self._update_gait()
+            self._update_measured_gait(self.episode_step * self.dt_control)
             min_z = min(min_z, self._pelvis_z())
             if self.auto_reset and self._is_fallen():
                 self._resets += 1
@@ -926,11 +1113,44 @@ class MujocoAmpRunner:
         lock = f" yaw={self._heading_error():+.2f}" if self.cfg.heading_k != 0.0 or self.cfg.heading_d != 0.0 else ""
         return f"meas: vx={vel[0]:+.2f} vy={vel[1]:+.2f} wz={vel[2]:+.2f}{lock} [{status}]"
 
+    def _fmt_gait(self) -> str:
+        cycle = getattr(self, "current_gait_cycle", self.cfg.gait_cycle)
+        mode = getattr(self, "gait_mode", "static")
+        freq = 1.0 / cycle if cycle > 0.0 else float("inf")
+        return f"gait: {mode} cycle={cycle:.3f}s freq={freq:.2f}Hz"
+
+    def _fmt_spontaneous_gait(self) -> str:
+        """Live readout of the foot-contact-measured spontaneous gait (viewer overlay only)."""
+        if self.measured_gait_cycle is None:
+            return "spont: --"
+        med_l = float(np.median(self._meas_periods[0])) if self._meas_periods[0] else float("nan")
+        med_r = float(np.median(self._meas_periods[1])) if self._meas_periods[1] else float("nan")
+        given = getattr(self, "current_gait_cycle", self.cfg.gait_cycle)
+        return (f"spont: T={self.measured_gait_cycle:.3f}s {self.measured_gait_freq:.2f}Hz "
+                f"(L {med_l:.3f} R {med_r:.3f}) vs given {given:.3f}s")
+
     def _clamp_command(self) -> None:
         if self.cfg.command_ranges is None:
             return
         for i, (lo, hi) in enumerate(self.cfg.command_ranges):
             self.command_vel[i] = float(np.clip(self.command_vel[i], float(lo), float(hi)))
+
+    def _drain_cmd_requests(self) -> bool:
+        """Apply velocity commands queued by the viewer key thread, on the main loop.
+
+        Returns True if any request was consumed (used by the caller to print the new
+        command readout only when the user actually pressed a key).
+        """
+        if not self._cmd_requests:
+            return False
+        for axis, delta in self._cmd_requests:
+            if axis == -1:  # stop
+                self.command_vel[:] = 0.0
+            else:
+                self.command_vel[axis] = self.command_vel[axis] + delta
+                self._clamp_command()
+        self._cmd_requests.clear()
+        return True
 
     def set_command_ranges(
         self,
@@ -942,8 +1162,12 @@ class MujocoAmpRunner:
     def _overlay_texts(self) -> list:
         # On-screen overlay via the official viewer's set_texts: (font, gridpos, text1, text2)
         return [
-            (0, mujoco.mjtGridPos.mjGRID_TOPLEFT, self._fmt_cmd(), self._fmt_measured_velocity()),
-            (0, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT, "I/K vx  J/L vy  U/O wz", "X stop  R restart  Space pause"),
+            (0, mujoco.mjtGridPos.mjGRID_TOPLEFT,
+             f"{self._fmt_cmd()} | {self._fmt_measured_velocity()}",
+             f"{self._fmt_gait()} | {self._fmt_spontaneous_gait()}"),
+            (0, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
+             "I/K vx  J/L vy  U/O wz  X stop  R restart  Space pause  M camera-follow",
+             ""),
         ]
 
     def _build_keymap(self) -> dict:
@@ -959,6 +1183,7 @@ class MujocoAmpRunner:
         km.update({glfw.KEY_X: (-1, 0.0)})
         km.update({glfw.KEY_R: (-2, 0.0)})
         km.update({glfw.KEY_SPACE: (-3, 0.0)})
+        km.update({glfw.KEY_M: (-4, 0.0)})  # camera follow toggle
         return km
 
     def _launch_interactive_viewer(self):
@@ -968,26 +1193,27 @@ class MujocoAmpRunner:
         keymap = self._build_keymap()
 
         def _on_key(key: int) -> None:
+            # Runs on the viewer's UI thread; MUST NOT touch self.data / self.model or call
+            # mj_forward/mj_step (that is a data race with the main thread's physics loop
+            # and segfaults the GLFW render loop). Only flag requests / queue scalar deltas;
+            # the main loop applies them under its own control of command_vel.
             action = keymap.get(int(key))
             if action is None:
                 return
             axis, delta = action
-            if axis == -1:  # stop
-                self.command_vel[:] = 0.0
-            elif axis == -2:  # restart
-                self._reset_sim_state(clear_command=True)
+            if axis == -2:  # restart: flag it, the main loop performs the reset
+                self.reset_requested = True
             elif axis == -3:  # pause/resume
                 self.paused = not self.paused
+            elif axis == -4:  # camera follow toggle
+                self.camera_follow = not self.camera_follow
             else:
-                self.command_vel[axis] = self.command_vel[axis] + delta
-                self._clamp_command()
-            print(f"\r[sim2sim] {self._fmt_cmd()} | {self._fmt_measured_velocity()}                    ",
-                  end="", flush=True)
+                self._cmd_requests.append((axis, delta))  # (-1, 0.0) = stop, otherwise velocity delta
 
         viewer = mjviewer.launch_passive(
             self.model, self.data, key_callback=_on_key, show_left_ui=False, show_right_ui=False)
         print("[sim2sim] viewer ready - click the window, then keys:")
-        print("[sim2sim]   I/K=vx   J/L=vy   U/O=wz   X=stop   R=restart   Space=pause/resume")
+        print("[sim2sim]   I/K=vx   J/L=vy   U/O=wz   X=stop   R=restart   Space=pause/resume   M=camera-follow")
         return viewer
 
     def _setup_keyboard(self) -> None:
@@ -1141,7 +1367,9 @@ def run(robot: str, policy_path: str, model_path: Optional[str] = None, duration
     )
 
 
-def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
+def run_entry(robot: str, default_policy_dir: Path, description: str,
+              default_gait_cycle: Optional[float] = None,
+              default_event_reset: bool = False) -> None:
     """Shared CLI for the thin per-robot entry scripts (consistent flags/naming)."""
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--policy", default=None,
@@ -1159,7 +1387,7 @@ def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
         help="Optional command clamp profile. Default: unbounded sim2sim commands.",
     )
     parser.add_argument("--task", choices=["walk", "run"], default="walk",
-                        help="Gait preset (walk=slow/air 0.38, run=fast/air 0.6).")
+                        help="Legacy gait selector; both values use the upstream training gait.")
     parser.add_argument("--headless-video", default=None, help="Optional MP4 output path for headless rendering.")
     parser.add_argument("--video-fps", type=float, default=50.0, help="FPS used when writing --headless-video.")
     parser.add_argument("--video-width", type=int, default=640, help="Video width for --headless-video.")
@@ -1206,6 +1434,28 @@ def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
                         help="Yaw spring stiffness for --lock-heading (N*m/rad).")
     parser.add_argument("--heading-d", type=float, default=0.0,
                         help="Yaw damping for --lock-heading (N*m*s/rad).")
+    parser.add_argument("--gait-cycle", type=float, default=default_gait_cycle,
+                        help=f"Gait cycle period in seconds (default: {'%.3f' % default_gait_cycle if default_gait_cycle else 'per-robot, Z1=1.0'}).")
+    parser.add_argument("--event-reset", action="store_true",
+                        default=default_event_reset,
+                        help="Enable closed-loop event-reset gait: each foot's phase snaps to "
+                             "stance-start on its real touchdown (mirrors seed006d). Off = open-loop beat.")
+    parser.add_argument("--gait-cycle-adaptive", action="store_true",
+                        default=False,
+                        help="Command-adaptive stride period (mirrors seed006e/006f): "
+                             "gait_cycle = clamp(step_len/speed, gait_cycle_min, gait_cycle_max) on a "
+                             "continuous phase clock. Off = fixed --gait-cycle.")
+    parser.add_argument("--step-len", type=float, default=None,
+                        help="Stride length (m) for --gait-cycle-adaptive (default 0.6).")
+    parser.add_argument("--gait-cycle-min", type=float, default=None,
+                        help="Fastest stride period (s) for --gait-cycle-adaptive (default 0.4, 2.5 Hz).")
+    parser.add_argument("--gait-cycle-max", type=float, default=None,
+                        help="Slowest stride period (s) for --gait-cycle-adaptive; also the "
+                             "low-speed/stand cycle (default 1.0).")
+    parser.add_argument("--gait-air-ratio", type=float, default=None,
+                        help="Air (swing) fraction of the gait cycle for BOTH feet (default per-robot, "
+                             "Z1=0.5). Seed007 fixed long-stride uses 0.6; must match the trained cfg "
+                             "(air_ratio drives the phase_ratio obs the policy was trained on).")
     args = parser.parse_args()
 
     policy = args.policy or latest_checkpoint(default_policy_dir)
@@ -1214,10 +1464,6 @@ def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
         sys.exit(1)
 
     cfg = ROBOTS[robot]()
-    if args.task == "run":  # faster gait preset
-        cfg.gait_air_ratio = (0.6, 0.6)
-        cfg.gait_phase_offset = (0.6, 0.1)
-        cfg.gait_cycle = 0.5
     cfg.command_ranges = COMMAND_PROFILES[args.command_profile]
     configure_heading_anchor(cfg, lock_heading=args.lock_heading, heading_k=args.heading_k, heading_d=args.heading_d)
     cfg.generate_terrain = bool(args.generate_terrain)
@@ -1226,10 +1472,27 @@ def run_entry(robot: str, default_policy_dir: Path, description: str) -> None:
     cfg.generated_terrain_num_cols = int(args.generated_terrain_num_cols)
     cfg.generated_terrain_resolution = float(args.generated_terrain_resolution)
     cfg.generated_terrain_seed = int(args.generated_terrain_seed)
+    if args.gait_cycle is not None:
+        cfg.gait_cycle = float(args.gait_cycle)
+    cfg.gait_event_reset = bool(args.event_reset)
+    cfg.gait_cycle_adaptive = bool(args.gait_cycle_adaptive)
+    if args.step_len is not None:
+        cfg.step_len = float(args.step_len)
+    if args.gait_cycle_min is not None:
+        cfg.gait_cycle_min = float(args.gait_cycle_min)
+    if args.gait_cycle_max is not None:
+        cfg.gait_cycle_max = float(args.gait_cycle_max)
+    if args.gait_air_ratio is not None:
+        cfg.gait_air_ratio = (float(args.gait_air_ratio), float(args.gait_air_ratio))
     runner = MujocoAmpRunner(cfg, policy_path=policy, model_path=args.model,
                              terrain=args.terrain, terrain_level=args.terrain_level,
                              terrain_mesh=args.terrain_mesh, terrain_assets=args.terrain_assets)
     print(f"[sim2sim:{robot}] task={args.task} | command_profile={args.command_profile} | "
+          f"gait_cycle={cfg.gait_cycle:.3f}s air_ratio={cfg.gait_air_ratio} "
+          f"phase_offset={cfg.gait_phase_offset} low_speed_threshold={cfg.low_speed_threshold:.3f} | "
+          f"event_reset={cfg.gait_event_reset} | "
+          f"adaptive={cfg.gait_cycle_adaptive} step_len={cfg.step_len:.3f} "
+          f"cycle_range=[{cfg.gait_cycle_min:.3f},{cfg.gait_cycle_max:.3f}] | "
           f"policy={policy} ({runner.policy_kind}) | "
           f"actor_in={runner.actor_in_dim} num_action={runner.num_action} frame={runner.frame_dim} | "
           f"model={runner.model_path}")
