@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1380" height="980" viewBox="0 0 1380 980" role="img" aria-labelledby="title desc">
+  <title id="title">Z1 seed005 reward inheritance flow</title>
+  <desc id="desc">A flowchart showing how LiteRewardCfg, DreameZ1OmniRunRewardCfg, Seed004Z1OmniGravelRewardCfg, and Seed005Z1OmniGravelPenaltyOnVelErrRewardCfg compose the final seed005 reward configuration.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#344054"/>
+    </marker>
+    <style>
+      .bg { fill: #f8fafc; }
+      .title { font: 700 30px Arial, sans-serif; fill: #111827; }
+      .subtitle { font: 400 16px Arial, sans-serif; fill: #475467; }
+      .box-title { font: 700 18px Arial, sans-serif; fill: #111827; }
+      .box-text { font: 400 14px Arial, sans-serif; fill: #344054; }
+      .note-title { font: 700 15px Arial, sans-serif; fill: #111827; }
+      .note-text { font: 400 13px Arial, sans-serif; fill: #344054; }
+      .layer { stroke: #344054; stroke-width: 2; rx: 12; ry: 12; }
+      .base { fill: #e0f2fe; }
+      .omni { fill: #dcfce7; }
+      .seed004 { fill: #fef3c7; }
+      .seed005 { fill: #fee2e2; }
+      .note { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; rx: 10; ry: 10; }
+      .arrow { stroke: #344054; stroke-width: 2.5; fill: none; marker-end: url(#arrow); }
+      .dashed { stroke: #667085; stroke-width: 1.7; stroke-dasharray: 6 6; fill: none; marker-end: url(#arrow); }
+      .footer { font: 400 13px Consolas, monospace; fill: #475467; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1380" height="980"/>
+  <text class="title" x="60" y="58">Z1 seed005 reward inheritance flow</text>
+  <text class="subtitle" x="60" y="88">Python class inheritance composes the final reward cfg: inherited terms stay active unless a child class overrides them.</text>
+
+  <rect class="layer base" x="70" y="150" width="280" height="170"/>
+  <text class="box-title" x="95" y="185">LiteRewardCfg</text>
+  <text class="box-text" x="95" y="218">Base Z1 reward terms</text>
+  <text class="box-text" x="95" y="244">- torso vertical/roll-pitch penalties</text>
+  <text class="box-text" x="95" y="268">- undesired contact penalty</text>
+  <text class="box-text" x="95" y="292">- feet distance/force/slide terms</text>
+
+  <rect class="layer omni" x="400" y="150" width="300" height="170"/>
+  <text class="box-title" x="425" y="185">DreameZ1OmniRunRewardCfg</text>
+  <text class="box-text" x="425" y="218">Omni-run reward specialization</text>
+  <text class="box-text" x="425" y="244">- stronger xy velocity tracking</text>
+  <text class="box-text" x="425" y="268">- stronger yaw-rate tracking</text>
+  <text class="box-text" x="425" y="292">- explicit command error penalties</text>
+
+  <rect class="layer seed004" x="750" y="150" width="285" height="170"/>
+  <text class="box-title" x="775" y="185">Seed004Z1OmniGravelRewardCfg</text>
+  <text class="box-text" x="775" y="218">Gravel seed additions</text>
+  <text class="box-text" x="775" y="244">- keep omni-run rewards</text>
+  <text class="box-text" x="775" y="268">- add zero-command drift penalties</text>
+  <text class="box-text" x="775" y="292">- paired with gravel env cfg</text>
+
+  <rect class="layer seed005" x="1085" y="150" width="245" height="170"/>
+  <text class="box-title" x="1110" y="185">Seed005 RewardCfg</text>
+  <text class="box-text" x="1110" y="218">Focused experiment</text>
+  <text class="box-text" x="1110" y="244">- inherit seed004 behavior</text>
+  <text class="box-text" x="1110" y="268">- keep initial cmd-error weights</text>
+  <text class="box-text" x="1110" y="292">- strengthen final curriculum targets</text>
+
+  <path class="arrow" d="M 350 235 L 392 235"/>
+  <path class="arrow" d="M 700 235 L 742 235"/>
+  <path class="arrow" d="M 1035 235 L 1077 235"/>
+
+  <rect class="note" x="70" y="390" width="280" height="175"/>
+  <text class="note-title" x="95" y="420">Inherited examples</text>
+  <text class="note-text" x="95" y="450">lin_vel_z_l2 = -0.03</text>
+  <text class="note-text" x="95" y="474">joint_default_when_still = -0.5</text>
+  <text class="note-text" x="95" y="498">undesired_contacts = -3.0</text>
+  <text class="note-text" x="95" y="522">feet_y_distance = -1.0</text>
+  <text class="note-text" x="95" y="546">feet_force = -0.0001</text>
+
+  <rect class="note" x="400" y="390" width="300" height="250"/>
+  <text class="note-title" x="425" y="420">Omni-run overrides/additions</text>
+  <text class="note-text" x="425" y="450">track_lin_vel_xy_exp = +4.0</text>
+  <text class="note-text" x="425" y="474">track_ang_vel_z_exp = +3.5</text>
+  <text class="note-text" x="425" y="498">lin_vel_x_cmd_error_l2 = -1.0</text>
+  <text class="note-text" x="425" y="522">lin_vel_y_cmd_error_l2 = -2.0</text>
+  <text class="note-text" x="425" y="546">ang_vel_z_cmd_error_l2 = -1.5</text>
+  <text class="note-text" x="425" y="570">ang_vel_xy_l2 = -0.6</text>
+  <text class="note-text" x="425" y="594">feet_slide = -0.5</text>
+  <text class="note-text" x="425" y="618">body_orientation_l2 = -2.5</text>
+
+  <rect class="note" x="750" y="390" width="285" height="145"/>
+  <text class="note-title" x="775" y="420">Seed004 additions</text>
+  <text class="note-text" x="775" y="450">stand_still_lin_vel_l2 = -4.0</text>
+  <text class="note-text" x="775" y="474">stand_still_ang_vel_l2 = -2.0</text>
+  <text class="note-text" x="775" y="498">cmd-tracking termination relaxed</text>
+
+  <rect class="note" x="1085" y="390" width="245" height="175"/>
+  <text class="note-title" x="1110" y="420">Seed005 changes</text>
+  <text class="note-text" x="1110" y="450">curriculum target x: -1.5</text>
+  <text class="note-text" x="1110" y="474">curriculum target y: -3.0</text>
+  <text class="note-text" x="1110" y="498">curriculum target yaw: -2.5</text>
+  <text class="note-text" x="1110" y="522">other seed004 reward terms unchanged</text>
+
+  <path class="dashed" d="M 210 390 L 210 328"/>
+  <path class="dashed" d="M 550 390 L 550 328"/>
+  <path class="dashed" d="M 892 390 L 892 328"/>
+  <path class="dashed" d="M 1207 390 L 1207 328"/>
+
+  <rect class="note" x="235" y="720" width="910" height="145"/>
+  <text class="note-title" x="265" y="752">Final active seed005 reward cfg</text>
+  <text class="note-text" x="265" y="782">Start with LiteRewardCfg, apply omni-run overrides, add seed004 gravel/stand-still terms, then apply seed005 velocity-error curriculum targets.</text>
+  <text class="note-text" x="265" y="812">This keeps the experiment narrow: behavior changes are intended to come from stronger command tracking pressure, not copied reward drift.</text>
+  <text class="note-text" x="265" y="842">The generated env.yaml is a snapshot of this resolved cfg at training time; the Python files are the editable source of truth.</text>
+
+  <path class="arrow" d="M 1207 565 C 1207 695 1100 742 1145 792"/>
+  <path class="arrow" d="M 892 535 C 880 675 1025 705 1065 720"/>
+  <path class="arrow" d="M 550 640 C 585 690 640 710 690 720"/>
+  <path class="arrow" d="M 210 565 C 250 670 350 705 450 720"/>
+
+  <text class="footer" x="60" y="925">Source: walk_cfg.py -> walk_z1_omni_run_cfg.py -> seed004_omni_gravel_cfg.py -> seed005_omni_gravel_penalty_on_vel_err_cfg.py</text>
+</svg>

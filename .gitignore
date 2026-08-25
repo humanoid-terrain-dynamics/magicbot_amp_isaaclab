@@ -1,0 +1,115 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.eggs/
+
+# --- Virtual envs ---
+.venv/
+venv/
+env/
+
+# --- Caches / type-check / notebooks ---
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# --- IDE ---
+.idea/
+.vscode/
+.claude/
+
+# --- Training artifacts (live on the server, not in repo; see CLAUDE.md) ---
+logs/
+exported/
+videos/
+runs/
+wandb/
+
+# Checkpoints: ignore by default; allow only curated Z1 base policies and demo GIFs.
+/checkpoints/**
+!/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/
+!/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/README.md
+!/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/source_manifest.txt
+!/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/best_so_far_model_35700.pt
+!/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/env.yaml
+!/checkpoints/walk_z1_omni_run_seed003_idle20_prior23/agent.yaml
+!/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/
+!/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/README.md
+!/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/source_manifest.txt
+!/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/best_so_far_model_11300.pt
+!/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/demo_gifs/
+!/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/demo_gifs/README.md
+!/checkpoints/walk_z1_omni_run_seed004d_inherit_c_with_terrain_better_vx_tracking/demo_gifs/*.gif
+
+# Seed007_a (8/10 ablation, cmd-weighted Method C): flattened, only the model .pt is uploaded.
+!/checkpoints/8_10_albations/
+!/checkpoints/8_10_albations/README.md
+!/checkpoints/8_10_albations/observation_0810_ablation_6_seeds.md
+!/checkpoints/8_10_albations/model_7000.pt
+
+# --- Runtime outputs (sim2sim / viewer logs & recordings) ---
+outputs/
+*.out.log
+*.err.log
+
+# --- Local snapshot archives (dated backups, not source) ---
+magicbot-XS_*.zip
+
+# --- Backup motion clips (never trained on; see CLAUDE.md glob convention) ---
+*.bak
+
+# --- Office source docs (markdown derivatives are committed, not the .docx) ---
+*.doc
+*.docx
+repo-docs/sim2real/*.md
+
+# --- Local docs (local-only working notes, not for the public GitHub upstream) ---
+/docs/
+
+# --- USD assets (large; kept out of git, load from local/server asset store) ---
+*.usd
+*.usda
+*.usdc
+
+# --- Scratch / sim2real / external SDKs (not part of training code) ---
+AAAtmp/
+deploy/
+biped_lcm_types/
+magicbot-XS/
+humanoid_lcm_latest/
+humanoid_x11/
+lite_humanoid_controller/
+magicbot-z1_sdk/
+
+# --- Archived non-Z1 robot material (local only) ---
+checkpoints/z2_walk/
+docs/xs_run_iter_time_speedup.md
+legged_lab/assets/dreame_lite/z2.py
+legged_lab/assets/dreame_lite/z2/
+legged_lab/assets/dreame_lite/xs.py
+legged_lab/assets/dreame_lite/xs/
+legged_lab/envs/dreame/z2_walk_cfg.py
+legged_lab/envs/dreame/xs_run_cfg.py
+legged_lab/envs/dreame/datasets/motion_amp_expert/z2/
+legged_lab/envs/dreame/datasets/motion_amp_expert/xs_run/
+legged_lab/envs/dreame/datasets/motion_amp_expert/xs_idle_stand/
+legged_lab/envs/dreame/datasets/motion_visualization/*z2*
+legged_lab/envs/dreame/datasets/motion_visualization/xs_run/
+legged_lab/envs/dreame/datasets/motion_visualization/xs_idle_stand/
+legged_lab/envs/dreame/seeds/REWARD_COMPARE_Z2.md
+legged_lab/envs/dreame/seeds/REWARD_COMPARE_XS.md
+legged_lab/envs/dreame/seeds/seed006_z2_highspeed_yawidle/
+legged_lab/envs/dreame/seeds/seed012_xs_stand20/
+legged_lab/envs/dreame/seeds/seed013_xs_stand10/
+legged_lab/scripts/z2/
+legged_lab/scripts/*z2*.py
+legged_lab/scripts/*xs*.py
+legged_lab/scripts/expand_amp_expert_add_head.py
+legged_lab/scripts/gmr_data_conversion.py
+legged_lab/scripts/make_idle_stand_weighted.py
+legged_lab/scripts/play_pkl_mujoco.py
+legged_lab/utils/z2_collision_filters.py
+legged_lab/utils/xs_collision_filters.py
