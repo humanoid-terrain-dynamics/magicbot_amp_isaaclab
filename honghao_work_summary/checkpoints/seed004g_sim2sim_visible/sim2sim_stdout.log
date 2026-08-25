@@ -1,6 +1,0 @@
-[sim2sim:z1] task=walk | command_profile=unbounded | gait_cycle=0.800s air_ratio=(0.5, 0.5) phase_offset=(0.38, 0.88) low_speed_threshold=0.100 | event_reset=False | adaptive=False step_len=0.600 cycle_range=[0.400,1.000] | policy=.\checkpoints\seed004g_model_11400.pt (raw_rsl_rl) | actor_in=840 num_action=23 frame=84 | model=D:\Desktop_Files\humanoid-terrain-dynamics\magicbot_amp_isaaclab\magicbot_amp_isaaclab\honghao_work_summary\legged_lab\assets\dreame_lite\dreame_z1\mjcf\MagicBotZ1_23dof_20260325.xml
-[sim2sim] viewer ready - click the window, then keys:
-[sim2sim]   I/K=vx   J/L=vy   U/O=wz   X=stop   R=restart   Space=pause/resume   M=camera-follow
-
-[sim2sim] viewer window closed ¡ª exiting.
-[done] {'robot': 'z1', 'policy_kind': 'raw_rsl_rl', 'steps': 88, 'resets': 0, 'actor_in_dim': 840, 'num_action': 23, 'frame_dim': 84, 'elapsed_s': 105.429, 'final_pelvis_z': 0.6921, 'final_pelvis_height_above_terrain': 0.6921, 'min_pelvis_z': 0.1377, 'finite_qpos': True, 'fell': False, 'sim_time_s': 1.76, 'base_start_xyz': [0.0, 0.0, 0.72], 'base_final_xyz': [0.0127, -0.001, 0.6921], 'base_displacement_xyz': [0.0127, -0.001, -0.0279], 'avg_base_velocity_xyz': [0.0072, -0.0006, -0.0159], 'command': [np.float64(0.0), np.float64(0.0), np.float64(0.0)], 'heading_k': 0.0, 'heading_d': 0.0, 'heading_error_rad': -0.0003}
